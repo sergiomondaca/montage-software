@@ -18,3 +18,16 @@ Enteros del contenedor en big-endian. "✔" = confirmado con ida y vuelta sobre 
 ## Bloques
 Cada bloque va desde su offset hasta el siguiente (o fin de archivo). Empieza con su id de 4 letras.
 Ids vistos: EPFM/DPFM, EWFM/DWFM, EWIM/DWIM, ELST/DLST, ESYS/DSYS, EMSQ/DMSQ, ECRV/DCRV, EBLK/DBLK.
+
+## Registros dentro de los bloques ✔ (T9T9, Chick's Mark V: ida y vuelta por bloque)
+- Bloque: `id(4)` + `u32 tamaño (= largo del bloque − 8)` + `u32 nº registros` + registros.
+- `Entr`: `"Entr"` + `u32 largo` + cuerpo:
+  - `u32 tam_datos` (tamaño de la carga del registro Data correspondiente)
+  - `u32 offset_datos` (relativo al inicio del bloque D*, apunta al `"Data"`)
+  - `u32 id` — Performances: `0x003F1000 + n`; waveforms y muestras: `0x0001_0000 + n` (n desde 1)
+  - 6 bytes de banderas (por descifrar)
+  - `nombre_largo\0` (Performances: `"<categoría>:<nombre de 20 car.>"`; waveforms: `"256:<archivo>.wav"`)
+  - `nombre\0`
+  - **cola**: en EPFM, la lista de waveforms que usa la Performance, como pares `u16` (`0x0001`, nº de waveform). Ej.: Chick's Mark V → `(1,1) (1,2) (1,3) (1,4) (1,5)`. Vacía si solo usa waveforms de fábrica.
+- `Data`: `"Data"` + `u32 largo` + carga, sin relleno entre registros.
+- EWFM y EWIM tienen una entrada por waveform con el mismo id y nombre: EWIM.tam_datos = bytes de muestras.

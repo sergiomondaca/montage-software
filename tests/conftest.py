@@ -38,3 +38,19 @@ def archivo_real(relativa: str) -> Path:
     if not ruta.exists():
         pytest.skip(f"no existe {ruta}")
     return ruta
+
+
+def registro_entr(tam: int, off: int, id_: int, nombre_largo: str, nombre: str,
+                  flags: bytes = b"\x00\x00\x00\x02\x00\x02", cola: bytes = b"") -> bytes:
+    cuerpo = (struct.pack(">III", tam, off, id_) + flags + nombre_largo.encode("latin-1") + b"\x00"
+              + nombre.encode("latin-1") + b"\x00" + cola)
+    return b"Entr" + struct.pack(">I", len(cuerpo)) + cuerpo
+
+
+def registro_data(carga: bytes) -> bytes:
+    return b"Data" + struct.pack(">I", len(carga)) + carga
+
+
+def bloque_registros(id_: str, registros: list[bytes]) -> bytes:
+    cuerpo = struct.pack(">I", len(registros)) + b"".join(registros)
+    return id_.encode() + struct.pack(">I", len(cuerpo)) + cuerpo
