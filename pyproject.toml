@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "montage-sonidos"
+version = "0.0.1"
+description = "Gestor de sonidos y waveforms para Yamaha MONTAGE"
+requires-python = ">=3.12"
+
+[project.scripts]
+montage-sonidos = "montage_sonidos.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["real: usa archivos reales de la colección del usuario (se salta si no existen)"]
