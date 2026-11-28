@@ -20,7 +20,7 @@ from .ysfc import ArchivoYSFC, ErrorFormato, abrir_indices
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS archivos(
     id INTEGER PRIMARY KEY, ruta TEXT UNIQUE, nombre TEXT, extension TEXT, tamano INT, mtime REAL,
-    version TEXT, tipo TEXT, huella TEXT, error TEXT);
+    creado REAL, version TEXT, tipo TEXT, huella TEXT, error TEXT);
 CREATE TABLE IF NOT EXISTS performances(
     id INTEGER PRIMARY KEY, archivo_id INT, indice INT, perf_id INT, grupo INT, nombre TEXT,
     categoria INT, incompleto INT);
@@ -43,12 +43,26 @@ class ResumenIndexacion:
     con_error: int = 0
 
 
+VERSION_ESQUEMA = 2
+
+
 def abrir_indice(ruta: Path) -> sqlite3.Connection:
     Path(ruta).parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(ruta))
     con.row_factory = sqlite3.Row
+    if con.execute("PRAGMA user_version").fetchone()[0] < VERSION_ESQUEMA:
+        # esquema viejo: se rehace y la próxima indexación relee todo
+        con.executescript("DROP TABLE IF EXISTS usos; DROP TABLE IF EXISTS performances; "
+                          "DROP TABLE IF EXISTS waveforms; DROP TABLE IF EXISTS archivos;")
+        con.execute(f"PRAGMA user_version = {VERSION_ESQUEMA}")
     con.executescript(ESQUEMA)
     return con
+
+
+def fecha_llegada(st) -> float:
+    """Cuándo llegó el archivo a este PC. Los archivos guardados por el teclado traen fecha de
+    modificación 2000-01-01 (no tiene reloj), así que se usa la fecha de creación en el disco."""
+    return getattr(st, "st_birthtime", st.st_ctime)
 
 
 def mb_a_descargar(rutas: list[Path]) -> float:
@@ -70,9 +84,9 @@ def _borrar(con: sqlite3.Connection, archivo_id: int) -> None:
     con.execute("DELETE FROM archivos WHERE id=?", (archivo_id,))
 
 
-def _insertar(con: sqlite3.Connection, ruta: Path, tamano: int, mtime: float) -> bool:
+def _insertar(con: sqlite3.Connection, ruta: Path, tamano: int, mtime: float, creado: float) -> bool:
     """Inserta un archivo y su contenido. Devuelve False si no se pudo leer."""
-    fila = (str(ruta), ruta.name, ruta.suffix.upper(), tamano, mtime)
+    fila = (str(ruta), ruta.name, ruta.suffix.upper(), tamano, mtime, creado)
     try:
         a = abrir_indices(ruta)
         perfs_bloque = next((b for b in a.bloques if b.id == "EPFM"), None)
@@ -80,11 +94,11 @@ def _insertar(con: sqlite3.Connection, ruta: Path, tamano: int, mtime: float) ->
         ws = waveforms(a)
         usos = [(e, referencias_waveform(e)) for e in perfs]
     except (ErrorFormato, OSError) as e:
-        con.execute("INSERT INTO archivos(ruta, nombre, extension, tamano, mtime, error) VALUES (?,?,?,?,?,?)",
+        con.execute("INSERT INTO archivos(ruta, nombre, extension, tamano, mtime, creado, error) VALUES (?,?,?,?,?,?,?)",
                     fila + (str(e),))
         return False
-    cur = con.execute("INSERT INTO archivos(ruta, nombre, extension, tamano, mtime, version, tipo, huella) "
-                      "VALUES (?,?,?,?,?,?,?,?)", fila + (a.version, tipo_real(a), _huella(a, tamano)))
+    cur = con.execute("INSERT INTO archivos(ruta, nombre, extension, tamano, mtime, creado, version, tipo, huella) "
+                      "VALUES (?,?,?,?,?,?,?,?,?)", fila + (a.version, tipo_real(a), _huella(a, tamano)))
     archivo_id = cur.lastrowid
     presentes = {w.entrada.id for w in ws}
     con.executemany("INSERT INTO waveforms(archivo_id, wid, banco, numero, nombre, tam) VALUES (?,?,?,?,?,?)",
@@ -123,7 +137,7 @@ def indexar(con: sqlite3.Connection, rutas: list[Path],
         with con:
             if previo:
                 _borrar(con, previo["id"])
-            ok = _insertar(con, p, st.st_size, st.st_mtime)
+            ok = _insertar(con, p, st.st_size, st.st_mtime, fecha_llegada(st))
         if not ok:
             r.con_error += 1
         elif previo:

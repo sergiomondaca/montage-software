@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Montage Sonidos</title>
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <header>
+    <h1>Montage Sonidos</h1>
+    <nav>
+      <button class="pestana activa" data-vista="mis">Mis sonidos</button>
+      <button class="pestana" data-vista="catalogo">Catálogo</button>
+      <button class="pestana" data-vista="archivos">Archivos</button>
+    </nav>
+    <input id="busqueda" type="search" placeholder="Buscar sonido…" autocomplete="off">
+    <button id="reindexar" class="secundario">Reindexar</button>
+  </header>
+
+  <main>
+    <section id="lista" aria-label="Lista"></section>
+    <section id="detalle" aria-label="Detalle">
+      <p class="vacio">Elige un sonido para ver sus waveforms.</p>
+    </section>
+  </main>
+
+  <footer id="estado"></footer>
+
+  <div id="dialogo" class="oculto" role="dialog" aria-modal="true">
+    <div class="caja">
+      <p id="dialogo-texto"></p>
+      <div class="botones">
+        <button id="dialogo-no" class="secundario">Cancelar</button>
+        <button id="dialogo-si">Continuar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

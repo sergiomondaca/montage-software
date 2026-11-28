@@ -42,23 +42,32 @@ class Catalogo:
     def indexar(self) -> dict:
         return asdict(indexar(self.con, self.rutas()))
 
+    def _ultimo_respaldo(self) -> int | None:
+        """El .X7A copiado al PC más recientemente (su fecha de modificación no sirve: el teclado
+        guarda con fecha 2000-01-01)."""
+        f = self.con.execute("SELECT id FROM archivos WHERE extension='.X7A' AND error IS NULL "
+                             "ORDER BY creado DESC LIMIT 1").fetchone()
+        return f["id"] if f else None
+
     # --- vistas ---------------------------------------------------------------------------
     def mis_sonidos(self, busqueda: str = "") -> dict:
         prefijo = self.config.prefijo_mis_sonidos
+        # El mismo sonido puede estar en varios archivos: gana el respaldo completo (.X7A, que trae
+        # las librerías de cada ranura) y, entre iguales, el último copiado al PC.
         filas = self.con.execute(
-            "SELECT p.id, p.nombre, p.grupo, p.incompleto, a.nombre AS archivo, a.extension, a.mtime "
-            "FROM performances p JOIN archivos a ON a.id=p.archivo_id "
-            "WHERE p.nombre LIKE ? ORDER BY a.mtime DESC", (_like(busqueda),)).fetchall()
+            "SELECT p.id, p.nombre, p.grupo, p.incompleto, p.archivo_id, a.nombre AS archivo, a.extension "
+            "FROM performances p JOIN archivos a ON a.id=p.archivo_id WHERE p.nombre LIKE ? "
+            "ORDER BY a.extension<>'.X7A', a.creado DESC", (_like(busqueda),)).fetchall()
+        respaldo = self._ultimo_respaldo()
         temas: dict[str, dict[str, dict]] = {}
         otros = set()
         for f in filas:
             if es_mio(f["nombre"], prefijo):
                 por_nombre = temas.setdefault(tema(f["nombre"], prefijo), {})
-                # el mismo sonido en varios respaldos: se queda el del archivo más reciente
                 por_nombre.setdefault(f["nombre"], {
                     "id": f["id"], "nombre": f["nombre"], "variante": variante(f["nombre"], prefijo),
                     "incompleto": bool(f["incompleto"]), "archivo": f["archivo"]})
-            elif f["grupo"] == GRUPO_USER and f["extension"] in (".X7A", ".X7U"):
+            elif f["grupo"] == GRUPO_USER and respaldo is not None and f["archivo_id"] == respaldo:
                 otros.add(f["nombre"])
         return {"temas": [{"tema": t, "sonidos": sorted(s.values(), key=lambda x: (x["variante"], x["nombre"]))}
                           for t, s in sorted(temas.items(), key=lambda x: x[0].lower())],
@@ -118,11 +127,10 @@ class Catalogo:
         for f in filas:
             if f["huella"]:
                 por_huella.setdefault(f["huella"], []).append(f["nombre"])
-        respaldo = self.con.execute("SELECT id FROM archivos WHERE extension='.X7A' AND error IS NULL "
-                                    "ORDER BY mtime DESC LIMIT 1").fetchone()
+        respaldo = self._ultimo_respaldo()
         ranuras = [] if respaldo is None else [
             {"numero_ranura": r.numero_ranura, "nombre_archivo": r.nombre_archivo, "n_waveforms": r.n_waveforms,
-             "mb": r.mb} for r in identificar_ranuras(self.con, respaldo["id"])]
+             "mb": r.mb} for r in identificar_ranuras(self.con, respaldo)]
         return {
             "archivos": [{"id": f["id"], "nombre": f["nombre"], "ruta": f["ruta"], "tipo": f["tipo"],
                           "version": f["version"], "mb": round(f["tamano"] / MB, 1), "n_sonidos": f["n_s"],

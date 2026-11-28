@@ -104,3 +104,41 @@ def test_resultados_son_json(cat):
     for r in (cat.mis_sonidos(), cat.catalogo(), cat.detalle(pid), cat.archivos(), cat.preparar_indexacion(),
               cat.indexar()):
         json.dumps(r)
+
+
+def test_ranuras_del_ultimo_respaldo_copiado_aunque_su_fecha_sea_vieja(tmp_path):
+    import time
+    col = tmp_path / "col"
+    col.mkdir()
+    viejo = col / "viejo.X7A"
+    viejo.write_bytes(libreria([("SX A", [])], wfs=((0x20001, "zz", 2**20),), grupo=0x3F2))
+    os.utime(viejo, (1_600_000_000, 1_600_000_000))  # 2020
+    time.sleep(0.05)
+    nuevo = col / "MontageBackup.X7A"  # el teclado lo guarda con fecha 2000-01-01
+    nuevo.write_bytes(libreria([("SX A", [])], wfs=((0x20001, "a", 2**20),), grupo=0x3F2))
+    os.utime(nuevo, (946_684_800, 946_684_800))
+    (col / "libA.X7L").write_bytes(libreria([("L", [])], wfs=((0x10001, "a", 2**20),)))
+    c = Catalogo(Config(carpetas=[str(col)], ruta_indice=str(tmp_path / "i.sqlite")))
+    c.indexar()
+    assert c.archivos()["ranuras"][0]["nombre_archivo"] == "libA.X7L"
+
+
+def test_mis_sonidos_prefiere_el_respaldo_completo(tmp_path, cat):
+    import time
+    time.sleep(0.05)
+    (tmp_path / "col" / "MontageUser.X7U").write_bytes(libreria([("SX Lost", [(9, 1)])], wfs=(), grupo=0x3F2))
+    cat.indexar()
+    lost = next(t for t in cat.mis_sonidos()["temas"] if t["tema"] == "Lost")
+    assert lost["sonidos"][0]["archivo"] == "resp.X7A"
+
+
+def test_otros_user_solo_del_ultimo_respaldo(tmp_path, cat):
+    import time
+    viejo = tmp_path / "col" / "pack2018.X7A"
+    viejo.write_bytes(libreria([("Money Wah", []), ("Time Strings", [])], wfs=(), grupo=0x3F2))
+    os.utime(viejo, (1_530_000_000, 1_530_000_000))
+    time.sleep(0.05)
+    nuevo = tmp_path / "col" / "resp2.X7A"  # el último copiado al PC: solo 1 sonido sin prefijo
+    nuevo.write_bytes(libreria([("SX Jump", []), ("Dark Mini", [])], wfs=(), grupo=0x3F2))
+    cat.indexar()
+    assert cat.mis_sonidos()["otros_user"] == 1

@@ -7,12 +7,16 @@ name = "montage-sonidos"
 version = "0.0.1"
 description = "Gestor de sonidos y waveforms para Yamaha MONTAGE"
 requires-python = ">=3.12"
+dependencies = ["pywebview>=6"]
 
 [project.scripts]
 montage-sonidos = "montage_sonidos.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+montage_sonidos = ["ui/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

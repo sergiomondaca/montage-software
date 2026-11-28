@@ -1,0 +1,142 @@
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const mb = (x) => (x == null ? "" : `${x.toLocaleString("es-CL", {maximumFractionDigits: 1})} MB`);
+
+let api = null;
+let vista = "mis";
+let seleccion = null;
+let espera = null;
+
+function estado(texto) { $("#estado").textContent = texto; }
+
+function preguntar(texto) {
+  return new Promise((resolver) => {
+    $("#dialogo-texto").textContent = texto;
+    $("#dialogo").classList.remove("oculto");
+    const cerrar = (r) => { $("#dialogo").classList.add("oculto"); resolver(r); };
+    $("#dialogo-si").onclick = () => cerrar(true);
+    $("#dialogo-no").onclick = () => cerrar(false);
+  });
+}
+
+async function llamar(metodo, ...args) {
+  const r = await api[metodo](...args);
+  if (r && r.error) { estado(`Error: ${r.error}`); throw new Error(r.error); }
+  return r;
+}
+
+function filaSonido(s, meta) {
+  const aviso = s.incompleto ? ' <span class="aviso" title="Le faltan waveforms">⚠</span>' : "";
+  return `<div class="fila${seleccion === s.id ? " sel" : ""}" data-id="${s.id}">
+    <span class="nombre">${esc(s.nombre)}${aviso}</span><span class="meta">${meta}</span></div>`;
+}
+
+async function verMis() {
+  const r = await llamar("mis_sonidos", $("#busqueda").value);
+  const abiertos = $("#busqueda").value.trim() !== "";
+  const html = r.temas.map((t) => {
+    const incompletos = t.sonidos.some((s) => s.incompleto) ? ' <span class="aviso">⚠</span>' : "";
+    return `<details class="grupo"${abiertos ? " open" : ""}><summary>${esc(t.tema)}${incompletos}
+      <span class="cuenta">${t.sonidos.length}</span></summary>
+      ${t.sonidos.map((s) => filaSonido(s, esc(s.archivo))).join("")}</details>`;
+  }).join("");
+  const n = r.temas.reduce((a, t) => a + t.sonidos.length, 0);
+  $("#lista").innerHTML = (html || '<p class="nota">No hay sonidos con tu prefijo.</p>') +
+    `<p class="nota">Otros sonidos en User (sin tu prefijo): ${r.otros_user}</p>`;
+  estado(`${n} sonidos propios en ${r.temas.length} temas`);
+}
+
+async function verCatalogo() {
+  const r = await llamar("catalogo", $("#busqueda").value, null, 500);
+  const filas = r.sonidos.map((s) => filaSonido(s,
+    `${esc(s.archivo)} · ${s.n_waveforms ? `${s.n_waveforms} wf · ${mb(s.mb)}` : "fábrica"}`)).join("");
+  const mas = r.total > r.sonidos.length ? `<p class="nota">… y ${r.total - r.sonidos.length} más. Escribe en Buscar para acotar.</p>` : "";
+  $("#lista").innerHTML = `<div class="lista-plana">${filas || '<p class="nota">Sin resultados.</p>'}</div>${mas}`;
+  estado(`${r.total.toLocaleString("es-CL")} sonidos`);
+}
+
+async function verArchivos() {
+  const r = await llamar("archivos");
+  const busq = $("#busqueda").value.trim().toLowerCase();
+  const filas = r.archivos.filter((a) => !busq || a.nombre.toLowerCase().includes(busq)).map((a) => `<tr>
+      <td>${esc(a.nombre)}${a.error ? `<div class="aviso">${esc(a.error)}</div>` : ""}</td>
+      <td>${esc(a.tipo || "—")}</td><td>${esc(a.version || "")}</td>
+      <td class="num">${mb(a.mb)}</td><td class="num">${a.n_sonidos}</td><td class="num">${a.n_waveforms}</td></tr>`).join("");
+  const ranuras = r.ranuras.map((x) => `<tr><td class="num">${x.numero_ranura}</td>
+      <td>${x.nombre_archivo ? esc(x.nombre_archivo) : '<span class="aviso">No identificada: no hay copia en tus carpetas</span>'}</td>
+      <td class="num">${x.n_waveforms}</td><td class="num">${mb(x.mb)}</td></tr>`).join("");
+  const dup = r.duplicados.map((g) => `<li>${g.map(esc).join(" = ")}</li>`).join("");
+  $("#lista").innerHTML = `
+    <h3>Ranuras de librería en el respaldo más reciente</h3>
+    ${ranuras ? `<table><tr><th class="num">Ranura</th><th>Librería</th><th class="num">Waveforms</th><th class="num">Tamaño</th></tr>${ranuras}</table>`
+              : '<p class="nota">No hay un respaldo .X7A indexado.</p>'}
+    <h3>Archivos con el mismo contenido</h3>
+    ${dup ? `<ul>${dup}</ul>` : '<p class="nota">Ninguno.</p>'}
+    <h3>Archivos</h3>
+    <table><tr><th>Archivo</th><th>Tipo</th><th>Versión</th><th class="num">Tamaño</th><th class="num">Sonidos</th><th class="num">Waveforms</th></tr>${filas}</table>`;
+  estado(`${r.archivos.length} archivos`);
+}
+
+async function verDetalle(id) {
+  seleccion = id;
+  document.querySelectorAll(".fila").forEach((f) => f.classList.toggle("sel", Number(f.dataset.id) === id));
+  const d = await llamar("detalle", id);
+  const wfs = d.waveforms.map((w) => {
+    if (w.estado === "falta") {
+      const donde = w.ranura ? `Ranura ${w.ranura} · nº ${w.numero}` : `Banco ${w.banco} · nº ${w.numero}`;
+      const cand = w.candidatos.length
+        ? `Puede estar en: ${w.candidatos.map(esc).join(", ")}`
+        : "Ninguna librería de tus carpetas la tiene.";
+      return `<div class="wf falta"><div class="titulo">✖ ${donde} — falta</div><div class="sub">${cand}</div></div>`;
+    }
+    const donde = w.ranura ? `Ranura ${w.ranura}` : "Propia del archivo";
+    return `<div class="wf"><div class="titulo"><span class="ok">✔</span> ${esc(w.nombre)}</div>
+      <div class="sub">${donde} · nº ${w.numero} · ${mb(w.mb)}</div></div>`;
+  }).join("");
+  $("#detalle").innerHTML = `
+    <h2>${esc(d.nombre)}${d.incompleto ? '<span class="etiqueta-aviso">⚠ incompleto</span>' : ""}</h2>
+    <div class="origen">${esc(d.archivo)} · ${esc(d.origen)}</div>
+    ${d.solo_fabrica ? '<p>Solo usa waveforms de fábrica: no ocupa espacio de librería.</p>' : `<h3 style="margin-left:0">Waveforms</h3>${wfs}`}
+    <p class="vacio">Las waveforms de fábrica no se listan.</p>`;
+}
+
+async function refrescar() {
+  $("main").classList.toggle("ancha", vista === "archivos");
+  try {
+    if (vista === "mis") await verMis();
+    else if (vista === "catalogo") await verCatalogo();
+    else await verArchivos();
+  } catch (e) { /* el error ya se mostró en la barra de estado */ }
+}
+
+async function reindexar() {
+  const p = await llamar("preparar_indexacion");
+  if (p.mb_nube > 0) {
+    const ok = await preguntar(`Se descargarán ${mb(p.mb_nube)} de OneDrive para leer ${p.archivos} archivos. ¿Continuar?`);
+    if (!ok) return;
+  }
+  estado("Indexando…");
+  const r = await llamar("indexar");
+  estado(`Listo: ${r.nuevos} nuevos, ${r.actualizados} actualizados, ${r.sin_cambios} sin cambios, ${r.eliminados} eliminados, ${r.con_error} con error`);
+  await refrescar();
+}
+
+function iniciar() {
+  api = window.pywebview.api;
+  document.querySelectorAll(".pestana").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".pestana").forEach((x) => x.classList.toggle("activa", x === b));
+    vista = b.dataset.vista;
+    refrescar();
+  }));
+  $("#busqueda").addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(refrescar, 250); });
+  $("#lista").addEventListener("click", (ev) => {
+    const f = ev.target.closest(".fila");
+    if (f) verDetalle(Number(f.dataset.id)).catch(() => {});
+  });
+  $("#reindexar").addEventListener("click", () => reindexar().catch(() => {}));
+  refrescar();
+}
+
+window.addEventListener("pywebviewready", iniciar);

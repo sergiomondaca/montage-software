@@ -65,3 +65,11 @@ def test_ranuras_respaldo_real(tmp_path, con):
     assert por_banco[6].nombre_archivo.startswith("KApro CS80")
     nombres = [c.nombre_archivo for c in candidatos(con, rid, 9, 1)]
     assert nombres and not any(n.startswith(("MONTAGE_Expanded", "KApro CS80")) for n in nombres)
+
+
+def test_candidatos_solo_librerias_x7l(tmp_path, con):
+    resp = _arm(tmp_path, "resp.X7A", libreria([("SX A", [(9, 1)])], wfs=((0x20001, "a", 10),), grupo=0x3F2))
+    user = _arm(tmp_path, "MontageUser.X7U", libreria([("SX A", [])], wfs=((0x10001, "grito", 5),), grupo=0x3F2))
+    lib = _arm(tmp_path, "libB.X7L", libreria([("L", [])], wfs=((0x10001, "otra", 7),)))
+    indexar(con, [resp, user, lib])
+    assert [c.nombre_archivo for c in candidatos(con, _id(con, "resp.X7A"), 9, 1)] == ["libB.X7L"]
