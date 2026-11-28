@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -116,8 +117,18 @@ def _insertar(con: sqlite3.Connection, ruta: Path, tamano: int, mtime: float, cr
     return True
 
 
+# Una sola indexación a la vez en todo el proceso (la ventana puede pedirla desde varios hilos).
+_CANDADO = threading.Lock()
+
+
 def indexar(con: sqlite3.Connection, rutas: list[Path],
             al_progresar: Callable[[str], None] | None = None) -> ResumenIndexacion:
+    with _CANDADO:
+        return _indexar(con, rutas, al_progresar)
+
+
+def _indexar(con: sqlite3.Connection, rutas: list[Path],
+             al_progresar: Callable[[str], None] | None) -> ResumenIndexacion:
     r = ResumenIndexacion()
     rutas = [Path(p) for p in rutas]
     actuales = {str(p) for p in rutas}
@@ -127,9 +138,18 @@ def indexar(con: sqlite3.Connection, rutas: list[Path],
                 _borrar(con, fila["id"])
             r.eliminados += 1
     for p in rutas:
-        st = p.stat()
-        previo = con.execute("SELECT id, tamano, mtime FROM archivos WHERE ruta=?", (str(p),)).fetchone()
-        if previo and previo["tamano"] == st.st_size and previo["mtime"] == st.st_mtime:
+        previo = con.execute("SELECT id, tamano, mtime, error FROM archivos WHERE ruta=?", (str(p),)).fetchone()
+        try:
+            st = p.stat()
+        except OSError:  # desapareció o se movió mientras se indexaba (p. ej. OneDrive sincronizando)
+            if previo:
+                with con:
+                    _borrar(con, previo["id"])
+                r.eliminados += 1
+            continue
+        # un archivo que falló antes se reintenta siempre: el error pudo ser pasajero
+        if (previo and previo["error"] is None
+                and previo["tamano"] == st.st_size and previo["mtime"] == st.st_mtime):
             r.sin_cambios += 1
             continue
         if al_progresar:

@@ -100,3 +100,26 @@ def test_indexa_respaldo_real(con):
     indexar(con, [ruta])
     assert _filas(con, "performances") == 2445 and _filas(con, "waveforms") == 250
     assert con.execute("SELECT COUNT(*) FROM performances WHERE incompleto=1").fetchone()[0] == 4
+
+
+def test_archivo_con_error_se_reintenta(tmp_path, con, monkeypatch):
+    from montage_sonidos import indice
+    lib = _escribir(tmp_path / "lib.X7L", libreria([("A", [])]))
+    real = indice.abrir_indices
+
+    def bloqueado(ruta):
+        raise OSError("archivo bloqueado por la sincronización")
+    monkeypatch.setattr(indice, "abrir_indices", bloqueado)
+    assert indexar(con, [lib]).con_error == 1
+    monkeypatch.setattr(indice, "abrir_indices", real)
+    r = indexar(con, [lib])
+    assert (r.con_error, r.sin_cambios) == (0, 0)
+    assert _filas(con, "performances") == 1
+    assert con.execute("SELECT error FROM archivos").fetchone()[0] is None
+
+
+def test_archivo_que_desaparece_no_corta_la_indexacion(tmp_path, con):
+    a = _escribir(tmp_path / "a.X7L", libreria([("A", [])]))
+    r = indexar(con, [tmp_path / "ya_no_esta.X7L", a])
+    assert r.nuevos == 1
+    assert _filas(con, "archivos") == 1

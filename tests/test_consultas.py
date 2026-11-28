@@ -142,3 +142,25 @@ def test_otros_user_solo_del_ultimo_respaldo(tmp_path, cat):
     nuevo.write_bytes(libreria([("SX Jump", []), ("Dark Mini", [])], wfs=(), grupo=0x3F2))
     cat.indexar()
     assert cat.mis_sonidos()["otros_user"] == 1
+
+
+def test_indexacion_concurrente_no_falla(tmp_path, cat):
+    import threading
+    col = tmp_path / "col"
+    for i in range(8):
+        (col / f"extra{i}.X7L").write_bytes(libreria([(f"Extra {i}", [])]))
+    errores, hilos = [], []
+
+    def correr():
+        try:
+            Catalogo(cat.config).indexar()
+        except Exception as e:  # noqa: BLE001
+            errores.append(repr(e))
+    for _ in range(3):
+        hilos.append(threading.Thread(target=correr))
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert errores == []
+    assert cat.catalogo("Extra")["total"] == 8

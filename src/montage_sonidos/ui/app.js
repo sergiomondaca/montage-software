@@ -112,15 +112,24 @@ async function refrescar() {
 }
 
 async function reindexar() {
-  const p = await llamar("preparar_indexacion");
-  if (p.mb_nube > 0) {
-    const ok = await preguntar(`Se descargarán ${mb(p.mb_nube)} de OneDrive para leer ${p.archivos} archivos. ¿Continuar?`);
-    if (!ok) return;
+  const boton = $("#reindexar");
+  if (boton.disabled) return;
+  boton.disabled = true;
+  try {
+    const p = await llamar("preparar_indexacion");
+    if (p.mb_nube > 0) {
+      const ok = await preguntar(`Se descargarán ${mb(p.mb_nube)} de OneDrive para leer ${p.archivos} archivos. ¿Continuar?`);
+      if (!ok) return;
+    }
+    estado("Indexando… (puede tardar si hay que descargar archivos)");
+    const r = await llamar("indexar");
+    estado(`Listo: ${r.nuevos} nuevos, ${r.actualizados} actualizados, ${r.sin_cambios} sin cambios, ${r.eliminados} eliminados, ${r.con_error} con error`);
+    seleccion = null;
+    $("#detalle").innerHTML = '<p class="vacio">Elige un sonido para ver sus waveforms.</p>';
+    await refrescar();
+  } finally {
+    boton.disabled = false;
   }
-  estado("Indexando…");
-  const r = await llamar("indexar");
-  estado(`Listo: ${r.nuevos} nuevos, ${r.actualizados} actualizados, ${r.sin_cambios} sin cambios, ${r.eliminados} eliminados, ${r.con_error} con error`);
-  await refrescar();
 }
 
 function iniciar() {

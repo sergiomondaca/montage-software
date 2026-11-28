@@ -91,3 +91,4 @@ footer { padding: 6px 16px; color: var(--suave); font-size: 12px; border-top: 1p
 #dialogo.oculto { display: none; }
 #dialogo .caja { background: var(--panel); padding: 20px 24px; border-radius: 10px; max-width: 420px; }
 #dialogo .botones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+button:disabled { opacity: .5; cursor: progress; }
