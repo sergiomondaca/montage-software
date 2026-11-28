@@ -16,6 +16,16 @@ from .ysfc import ArchivoYSFC, Bloque, ErrorFormato
 
 CABECERA_BLOQUE = 12
 FIJO_ENTR = 18
+FIJO_ENTR_404 = 22
+
+
+def largo_fijo(version: str) -> int:
+    """Desde 4.0.4 las entradas llevan 4 bytes más tras las banderas."""
+    try:
+        partes = tuple(int(x) for x in version.split("."))
+    except ValueError:
+        return FIJO_ENTR
+    return FIJO_ENTR_404 if partes >= (4, 0, 4) else FIJO_ENTR
 
 
 @dataclass
@@ -23,7 +33,7 @@ class Entrada:
     indice: int
     tam_datos: int
     offset_datos: int
-    campos: bytes  # id (4) + banderas (6)
+    campos: bytes  # id (4) + banderas (6, o 10 desde 4.0.4)
     nombre_largo: str
     nombre: str
     cola: bytes
@@ -35,7 +45,7 @@ class Entrada:
 
     @property
     def banderas(self) -> bytes:
-        return self.campos[4:10]
+        return self.campos[4:]
 
 
 @dataclass
@@ -71,18 +81,19 @@ def _cadena(cuerpo: bytes, pos: int, bloque: Bloque) -> tuple[str, int]:
     return cuerpo[pos:fin].decode("latin-1"), fin + 1
 
 
-def entradas(bloque: Bloque) -> list[Entrada]:
+def entradas(bloque: Bloque, version: str = "") -> list[Entrada]:
     if not bloque.id.startswith("E"):
         raise ErrorFormato(f"{bloque.id} no es un bloque de índice (E*)", offset=bloque.offset)
+    fijo = largo_fijo(version)
     lista = []
     for i, cuerpo, crudo in _registros(bloque, b"Entr"):
         c = cuerpo.tobytes()
-        if len(c) < FIJO_ENTR:
+        if len(c) < fijo:
             raise ErrorFormato(f"entrada {i} del bloque {bloque.id} demasiado corta", offset=bloque.offset)
         tam, off = struct.unpack_from(">II", c, 0)
-        largo, p = _cadena(c, FIJO_ENTR, bloque)
+        largo, p = _cadena(c, fijo, bloque)
         nombre, p = _cadena(c, p, bloque)
-        lista.append(Entrada(i, tam, off, c[8:FIJO_ENTR], largo, nombre, c[p:], crudo.tobytes()))
+        lista.append(Entrada(i, tam, off, c[8:fijo], largo, nombre, c[p:], crudo.tobytes()))
     return lista
 
 

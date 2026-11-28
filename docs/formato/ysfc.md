@@ -31,3 +31,11 @@ Ids vistos: EPFM/DPFM, EWFM/DWFM, EWIM/DWIM, ELST/DLST, ESYS/DSYS, EMSQ/DMSQ, EC
   - **cola**: en EPFM, la lista de waveforms que usa la Performance, como pares `u16` (`0x0001`, nº de waveform). Ej.: Chick's Mark V → `(1,1) (1,2) (1,3) (1,4) (1,5)`. Vacía si solo usa waveforms de fábrica.
 - `Data`: `"Data"` + `u32 largo` + carga, sin relleno entre registros.
 - EWFM y EWIM tienen una entrada por waveform con el mismo id y nombre: EWIM.tam_datos = bytes de muestras.
+
+## Inventario de la colección (2026-11-28)
+50 archivos leídos sin error; todos los bloques (salvo DWIM, opaco) se re-serializan idénticos. Ver `inventario.csv`.
+- Ids de bloque nuevos: `EARP/DARP` (arpegios de usuario), `EFVT/DFVT` (¿favoritos?), `ESNG/DSNG` (songs, en .X7A).
+- Duplicados de contenido: MONTAGE_Expanded .X7L=.X7U, PSC 1a/2a/3b .X7L=.X7U, MOTIFPRE1-2.X7L=MOTIFXFLIVESET.X7U.
+- `KApro CS80.X7L` y `.X7U` son casi iguales pero no idénticos (por investigar qué cambia).
+- Los archivos MOTIF* no tienen Performances: solo Live Sets que apuntan a sonidos de fábrica.
+- Versión 4.0.4: las entradas `Entr` llevan 4 bytes extra tras las banderas (parte fija de 22 bytes).

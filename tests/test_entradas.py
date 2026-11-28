@@ -84,3 +84,22 @@ def test_ida_y_vuelta_bloques_chick():
             assert serializar_entradas(b.id, entradas(b)) == bytes(b.datos), b.id
         else:
             assert serializar_datos(b.id, registros_datos(b)) == bytes(b.datos), b.id
+
+
+def test_entrada_version_404_tiene_4_bytes_mas():
+    flags = b"\x00\x00\x00\x02\x00\x40" + b"\x00\x00\x27\x73"
+    b = _bloque(bloque_registros("EPFM", [registro_entr(0x19ea, 0x0c, 0x003f2000, "99:R.R.", "*PJ CS80 New Brass 1",
+                                                       flags=flags, cola=b"\x00\x01\x00\x01")]))
+    [e] = entradas(b, "4.0.4")
+    assert e.nombre == "*PJ CS80 New Brass 1"
+    assert e.nombre_largo == "99:R.R."
+    assert e.cola == b"\x00\x01\x00\x01"
+    assert serializar_entradas("EPFM", [e]) == bytes(b.datos)
+
+
+@pytest.mark.real
+def test_cs80_404_nombres_y_waveforms():
+    a = abrir_ysfc(archivo_real("Sounds/CS80-montage/KApro CS80.X7U"))
+    es = entradas(next(b for b in a.bloques if b.id == "EPFM"), a.version)
+    assert es[0].nombre == "*PJ CS80 New Brass 1"
+    assert es[11].cola == b"\x00\x01\x00\x37\x00\x01\x00\x39\x00\x01\x00\x3a"
