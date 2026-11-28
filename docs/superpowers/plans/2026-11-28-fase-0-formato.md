@@ -27,7 +27,9 @@ Vistos con `xxd` en `T9T9.X7L`, `Chick's Mark V.X7L` y `BKP/Jump.X7B`. Enteros d
 - `0x00`: `"YAMAHA-YSFC"` relleno con `\x00` hasta 16 bytes.
 - `0x10`: versión ASCII (`"4.0.1"`, `"4.0.2"`, `"4.0.3"`) rellena con `\x00` hasta 16 bytes.
 - `0x20`: u32 = tamaño en bytes del catálogo (= 8 × nº de bloques). Luego `0xFF` hasta `0x30`.
-- `0x30`: u32 desconocido (`0x51` en librerías, `0` en `.X7B`). Luego `0xFF` hasta `0x40`.
+- `0x30`: u32 desconocido (`0x51` en librerías, `0` en `.X7B`). `0x3C`: u32 que suele ser `0xFFFFFFFF`, pero en `KApro CS80.X7U` vale `0x00002817` (¿tamaño total de muestras en alguna unidad?). Los bytes `0x30`–`0x3F` se conservan tal cual en la ida y vuelta; si el constructor cambia las muestras, hay que averiguar qué es `0x3C` antes de escribirlo (Task 6).
+- Versiones vistas: `4.0.1` a `4.0.4`.
+- `KApro CS80.X7U` trae además `EMSQ/DMSQ` (motion sequences) y `ECRV/DCRV` (curvas de usuario): son dependencias de las Performances que habrá que arrastrar (§5.2 del diseño). En la fase 0 el constructor las copia enteras y lo avisa.
 - `0x40`: catálogo, pares `(id: 4 ASCII, offset: u32)`. Relleno `0xFF` hasta el primer bloque.
 - Ids vistos: `EPFM/DPFM` (Performances), `EWFM/DWFM` (waveforms), `EWIM/DWIM` (muestras), `ELST/DLST` (Live Sets), `ESYS/DSYS` (sistema), `EBLK/DBLK` (en `.X7B`). Bloques `E*` = índice de entradas; `D*` = datos.
 - Bloque `E*`: `id(4) + u32 tamaño + u32 nº entradas`, seguido de registros `"Entr" + u32 largo + cuerpo`. El cuerpo de una entrada de `EPFM` parece: u32 tamaño de datos, u32 offset en el bloque `D*`, campos de id/flags, y dos nombres terminados en `\x00` (p. ej. `"177:AFR FLUTE/MARIMB AF1"` y `"AFR FLUTE/MARIMB AF1"`).
