@@ -14,7 +14,7 @@ from pathlib import Path
 from .entradas import Entrada, entradas, registros_datos
 from .referencias import faltantes, referencias_waveform
 from .waveforms import waveforms
-from .ysfc import INICIO_CATALOGO, ArchivoYSFC, Bloque, ErrorFormato, abrir_ysfc
+from .ysfc import INICIO_CATALOGO, ArchivoYSFC, Bloque, ErrorFormato, abrir_indices, abrir_ysfc
 
 # Bloques que se copian enteros (no sabemos aún qué usa cada Performance de ellos).
 COPIAR_ENTEROS = {"SYS": None, "ARP": "arpegios de usuario", "MSQ": "motion sequences",
@@ -33,6 +33,18 @@ class InformeConstruccion:
 
 def _bloque_por_id(a: ArchivoYSFC, id_: str) -> Bloque | None:
     return next((b for b in a.bloques if b.id == id_), None)
+
+
+NOMBRES_BLOQUE = {"EPFM": "Performances"}
+
+
+def _bloque(a: ArchivoYSFC, id_: str, ruta: Path) -> Bloque:
+    """Como _bloque_por_id, pero el bloque es obligatorio."""
+    b = _bloque_por_id(a, id_)
+    if b is None:
+        que = NOMBRES_BLOQUE.get(id_, "el bloque")
+        raise ErrorFormato(f"el archivo no tiene {que} (bloque {id_})", str(ruta))
+    return b
 
 
 def _registro_entr(e: Entrada, tam: int, offset: int, campos: bytes) -> bytes:
@@ -57,8 +69,8 @@ def _par(tipo: str, elegidas: list[Entrada], cargas: list[memoryview], ids: list
     return bloque_e, bloque_d
 
 
-def _cargas(a: ArchivoYSFC, tipo: str, elegidas: list[Entrada]) -> list[memoryview]:
-    regs = registros_datos(_bloque_por_id(a, "D" + tipo))
+def _cargas(a: ArchivoYSFC, tipo: str, elegidas: list[Entrada], ruta: Path) -> list[memoryview]:
+    regs = registros_datos(_bloque(a, "D" + tipo, ruta))
     por_offset = {}
     pos = 12
     for r in regs:
@@ -67,7 +79,7 @@ def _cargas(a: ArchivoYSFC, tipo: str, elegidas: list[Entrada]) -> list[memoryvi
     try:
         return [por_offset[e.offset_datos] for e in elegidas]
     except KeyError as k:
-        raise ErrorFormato(f"una entrada de E{tipo} apunta a un offset sin datos ({k})")
+        raise ErrorFormato(f"una entrada de E{tipo} apunta a un offset sin datos ({k})", str(ruta))
 
 
 def _escribir(destino: Path, cabecera: bytes, bloques: list[tuple[str, list]]) -> None:
@@ -91,12 +103,10 @@ def _escribir(destino: Path, cabecera: bytes, bloques: list[tuple[str, list]]) -
 def construir_libreria(origen: Path, indices_perf: list[int], destino: Path,
                        sobrescribir: bool = False) -> InformeConstruccion:
     origen, destino = Path(origen), Path(destino)
-    if destino.exists():
-        if not sobrescribir or destino.resolve() == origen.resolve():
-            raise FileExistsError(f"el archivo de salida ya existe: {destino}")
-        destino.unlink()
+    if destino.exists() and (not sobrescribir or os.path.samefile(destino, origen)):
+        raise FileExistsError(f"el archivo de salida ya existe: {destino}")
     a = abrir_ysfc(origen)
-    perfs = entradas(_bloque_por_id(a, "EPFM"), a.version)
+    perfs = entradas(_bloque(a, "EPFM", origen), a.version)
     for i in indices_perf:
         if not 0 <= i < len(perfs):
             raise IndexError(f"no existe la Performance {i} (el archivo tiene {len(perfs)})")
@@ -111,6 +121,10 @@ def construir_libreria(origen: Path, indices_perf: list[int], destino: Path,
             avisos.append(f"{e.nombre.strip()}: usa waveforms que no vienen en el archivo ({lista}); "
                           "sonará incompleto salvo que esa librería esté cargada en la misma ranura")
     ws = [w for w in waveforms(a) if w.entrada.id in usados]
+    for w in ws:
+        if w.tam_muestras == 0:
+            avisos.append(f"La waveform {w.nombre} está en el índice pero sin muestras: los sonidos que la "
+                          "usan quedarán mudos en esa parte.")
 
     base_id = elegidas[0].id & ~0xFFF if elegidas else 0x3F1000
     ids_perf = [base_id + k for k in range(len(elegidas))]
@@ -121,14 +135,14 @@ def construir_libreria(origen: Path, indices_perf: list[int], destino: Path,
             continue
         tipo = id_[1:]
         if tipo == "PFM":
-            e, d = _par("PFM", elegidas, _cargas(a, "PFM", elegidas), ids_perf)
+            e, d = _par("PFM", elegidas, _cargas(a, "PFM", elegidas, origen), ids_perf)
         elif tipo in ("WFM", "WIM"):
             ent = [w.entrada for w in ws] if tipo == "WFM" else [m for w in ws for m in w.muestras]
             if not ent:
                 continue
-            e, d = _par(tipo, ent, _cargas(a, tipo, ent))
+            e, d = _par(tipo, ent, _cargas(a, tipo, ent, origen))
         elif tipo in COPIAR_ENTEROS:
-            e, d = [bytes(_bloque_por_id(a, id_).datos)], [bytes(_bloque_por_id(a, "D" + tipo).datos)]
+            e, d = [bytes(_bloque(a, id_, origen).datos)], [bytes(_bloque(a, "D" + tipo, origen).datos)]
             if COPIAR_ENTEROS[tipo]:
                 avisos.append(f"Se copiaron todos los {COPIAR_ENTEROS[tipo]} del origen.")
         else:
@@ -140,19 +154,27 @@ def construir_libreria(origen: Path, indices_perf: list[int], destino: Path,
     if struct.unpack_from(">I", a.cabecera, 0x3C)[0] != 0xFFFFFFFF:
         avisos.append("La cabecera del origen tiene un campo desconocido en 0x3C; se copió tal cual.")
 
-    _escribir(destino, a.cabecera, bloques_e + bloques_d)
+    # Se escribe a un temporal, se verifica y solo entonces reemplaza al destino: si algo falla,
+    # el destino (o la librería que había antes) queda intacto.
+    temporal = destino.with_name(destino.name + ".tmp")
     try:
-        _verificar(destino, elegidas, ws)
-    except Exception:
-        os.remove(destino)
-        raise
+        _escribir(temporal, a.cabecera, bloques_e + bloques_d)
+        _verificar(temporal, elegidas, ws)
+        os.replace(temporal, destino)
+    finally:
+        if temporal.exists():
+            os.remove(temporal)
     return InformeConstruccion([e.nombre.strip() for e in elegidas], [w.nombre for w in ws],
                                sum(w.tam_muestras for w in ws), avisos)
 
 
 def _verificar(destino: Path, elegidas: list[Entrada], ws) -> None:
-    b = abrir_ysfc(destino)
-    nuevas = entradas(_bloque_por_id(b, "EPFM"), b.version)
+    # abrir_indices no usa mmap: el archivo no queda bloqueado si la verificación falla.
+    _comprobar(abrir_indices(destino), destino, elegidas, ws)
+
+
+def _comprobar(b: ArchivoYSFC, destino: Path, elegidas: list[Entrada], ws) -> None:
+    nuevas = entradas(_bloque(b, "EPFM", destino), b.version)
     if [e.nombre for e in nuevas] != [e.nombre for e in elegidas]:
         raise ErrorFormato("verificación: las Performances escritas no coinciden", str(destino))
     presentes = {w.entrada.id: w.tam_muestras for w in waveforms(b)}

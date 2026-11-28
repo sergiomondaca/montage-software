@@ -175,3 +175,55 @@ def test_favoritos_se_omiten(tmp_path):
     inf = construir_libreria(origen, [0], tmp_path / "n.X7L")
     assert "EFVT" not in [b.id for b in abrir_ysfc(tmp_path / "n.X7L").bloques]
     assert any("favoritos" in x for x in inf.avisos)
+
+
+def test_fallo_de_verificacion_no_deja_archivo(tmp_path, monkeypatch):
+    from montage_sonidos import constructor
+    from montage_sonidos.ysfc import ErrorFormato
+
+    def falla(*args):
+        raise ErrorFormato("verificación simulada")
+    monkeypatch.setattr(constructor, "_comprobar", falla)
+    destino = tmp_path / "n.X7L"
+    with pytest.raises(ErrorFormato, match="verificación simulada"):
+        construir_libreria(_origen(tmp_path, [[1]]), [0], destino)
+    assert not destino.exists()
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_sobrescribir_conserva_la_anterior_si_falla(tmp_path):
+    destino = tmp_path / "n.X7L"
+    destino.write_bytes(b"anterior")
+    with pytest.raises(IndexError):
+        construir_libreria(_origen(tmp_path, [[1]]), [7], destino, sobrescribir=True)
+    assert destino.read_bytes() == b"anterior"
+
+
+def test_sobrescribir_reemplaza_si_sale_bien(tmp_path):
+    destino = tmp_path / "n.X7L"
+    destino.write_bytes(b"anterior")
+    construir_libreria(_origen(tmp_path, [[1]]), [0], destino, sobrescribir=True)
+    assert [e.nombre for e in _perfs(abrir_ysfc(destino))] == ["P0"]
+
+
+def test_archivo_sin_performances(tmp_path):
+    from montage_sonidos.ysfc import ErrorFormato
+    origen = tmp_path / "live.X7U"
+    origen.write_bytes(armar_ysfc([("ELST", bloque_registros("ELST", [registro_entr(1, 0x0c, 0, "L", "")])),
+                                   ("DLST", bloque_registros("DLST", [registro_data(b"L")]))]))
+    with pytest.raises(ErrorFormato, match="no tiene Performances"):
+        construir_libreria(origen, [0], tmp_path / "n.X7L")
+
+
+def test_avisa_waveform_sin_muestras(tmp_path):
+    origen = _origen(tmp_path, [[1]])
+    from montage_sonidos.ysfc import leer_ysfc, escribir_ysfc as esc
+    a = leer_ysfc(origen.read_bytes())
+    for b in a.bloques:
+        if b.id == "EWIM":  # deja EWIM solo con las muestras de w2 y w3
+            regs = entradas(b)[1:]
+            from montage_sonidos.entradas import serializar_entradas
+            b.datos = memoryview(serializar_entradas("EWIM", regs))
+    origen.write_bytes(esc(a))
+    inf = construir_libreria(origen, [0], tmp_path / "n.X7L")
+    assert any("w1.wav" in x and "sin muestras" in x for x in inf.avisos)

@@ -87,6 +87,45 @@ def abrir_ysfc(ruta: Path) -> ArchivoYSFC:
     return leer_ysfc(memoryview(mapa), str(ruta))
 
 
+def abrir_indices(ruta: Path) -> ArchivoYSFC:
+    """Lee solo la cabecera y los bloques de índice (E*), con lectura normal (sin mmap).
+
+    Sirve para verificar o catalogar sin cargar muestras y sin dejar el archivo bloqueado.
+    """
+    ruta_txt = str(ruta)
+    with open(ruta, "rb") as f:
+        tam = f.seek(0, 2)
+        f.seek(0)
+        cab = f.read(INICIO_CATALOGO)
+        if len(cab) < INICIO_CATALOGO or cab[:len(MAGIA)] != MAGIA:
+            raise ErrorFormato("no es un archivo YSFC del MONTAGE", ruta_txt, 0)
+        cat_tam = _u32(cab, 0x20)
+        catalogo = f.read(cat_tam)
+        if cat_tam % 8 or len(catalogo) != cat_tam:
+            raise ErrorFormato("catálogo de bloques inválido o archivo truncado", ruta_txt, 0x20)
+        entradas_cat = [(catalogo[p:p + 4].decode("ascii", "replace"), _u32(catalogo, p + 4))
+                        for p in range(0, cat_tam, 8)]
+        for id_, off in entradas_cat:
+            if off >= tam:
+                raise ErrorFormato(f"el bloque {id_} apunta fuera del archivo", ruta_txt, off)
+        ordenados = sorted(o for _, o in entradas_cat) + [tam]
+        inicio_bloques = ordenados[0] if entradas_cat else INICIO_CATALOGO + cat_tam
+        f.seek(0)
+        cabecera = f.read(inicio_bloques)
+        bloques = []
+        for id_, off in entradas_cat:
+            if not id_.startswith("E"):
+                continue
+            fin = ordenados[ordenados.index(off) + 1]
+            f.seek(off)
+            datos = f.read(fin - off)
+            if datos[:4].decode("ascii", "replace") != id_:
+                raise ErrorFormato(f"en el offset del bloque {id_} no está su identificador", ruta_txt, off)
+            bloques.append(Bloque(id_, off, memoryview(datos)))
+    version = cabecera[0x10:0x20].rstrip(b"\x00").decode("ascii", "replace")
+    return ArchivoYSFC(version, cabecera, bloques)
+
+
 def escribir_ysfc(archivo: ArchivoYSFC) -> bytes:
     cab = archivo.cabecera
     cat_tam_orig = _u32(cab, 0x20)
