@@ -54,3 +54,22 @@ def registro_data(carga: bytes) -> bytes:
 def bloque_registros(id_: str, registros: list[bytes]) -> bytes:
     cuerpo = struct.pack(">I", len(registros)) + b"".join(registros)
     return id_.encode() + struct.pack(">I", len(cuerpo)) + cuerpo
+
+
+def _cola(*refs):
+    return b"".join(struct.pack(">HH", b, n) for b, n in refs)
+
+
+def libreria(perfs, wfs=((0x10001, "a.wav", 10),), grupo=0x3F1, version="4.0.2"):
+    """perfs: lista de (nombre, [(banco, nº)…]); wfs: (id, nombre, tamaño de muestras)."""
+    ep = [registro_entr(3, 0x0c, (grupo << 12) + i, f"1:{n}", n, cola=_cola(*r)) for i, (n, r) in enumerate(perfs)]
+    ew = [registro_entr(1, 0x0c, i, f"256:{n}", "") for i, n, _ in wfs]
+    ei = [registro_entr(t, 0x0c, i, f"256:{n}", "") for i, n, t in wfs]
+    return armar_ysfc([
+        ("EPFM", bloque_registros("EPFM", ep)),
+        ("EWFM", bloque_registros("EWFM", ew)),
+        ("EWIM", bloque_registros("EWIM", ei)),
+        ("DPFM", bloque_registros("DPFM", [registro_data(b"abc") for _ in perfs])),
+        ("DWFM", bloque_registros("DWFM", [registro_data(b"m") for _ in wfs])),
+        ("DWIM", bloque_registros("DWIM", [registro_data(b"x" * t) for _, _, t in wfs])),
+    ], version=version)
