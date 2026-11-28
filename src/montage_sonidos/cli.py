@@ -1,4 +1,4 @@
-"""Línea de comandos: montage-sonidos inspeccionar | inventario."""
+"""Línea de comandos: montage-sonidos inspeccionar | inventario | construir."""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,9 @@ import struct
 import sys
 from pathlib import Path
 
+from .constructor import construir_libreria
 from .entradas import datos_de, entradas
+from .referencias import faltantes
 from .inventario import buscar, duplicados, resumen_seguro, solo_en_nube
 from .ysfc import ErrorFormato, abrir_ysfc
 
@@ -42,6 +44,8 @@ def _inspeccionar(args) -> int:
         for e in es:
             wf = _waveforms_de_cola(e.cola) if tipo == "PFM" else []
             extra = f"  waveforms: {' '.join(wf)}" if wf else ""
+            if tipo == "PFM" and (faltan := faltantes(a, e)):
+                extra += "  FALTAN: " + " ".join(f"{r.banco}:{r.numero}" for r in faltan)
             print(f"  {e.indice:>4}  id 0x{e.id:08X}  {e.tam_datos:>11,} b  banderas {e.banderas.hex()}  "
                   f"{e.nombre_largo!r}{extra}")
     return 0
@@ -83,6 +87,24 @@ def _inventario(args) -> int:
     return 0
 
 
+def _construir(args) -> int:
+    try:
+        indices = [int(x) for x in args.perf.split(",") if x.strip()]
+    except ValueError:
+        raise ErrorFormato(f"--perf debe ser una lista de números separados por comas, no {args.perf!r}")
+    inf = construir_libreria(Path(args.origen), indices, Path(args.salida), args.sobrescribir)
+    print(f"Librería creada: {args.salida}")
+    print(f"Performances ({len(inf.performances)}):")
+    for n in inf.performances:
+        print(f"  - {n}")
+    print(f"Waveforms ({len(inf.waveforms)}), {inf.tam_bytes / 2**20:,.1f} MB de muestras:")
+    for n in inf.waveforms:
+        print(f"  - {n}")
+    for a in inf.avisos:
+        print(f"Aviso: {a}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="montage-sonidos", description="Herramientas para archivos del MONTAGE")
     sub = p.add_subparsers(dest="orden", required=True)
@@ -94,9 +116,18 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("carpeta")
     v.add_argument("--csv", metavar="SALIDA")
     v.add_argument("--si", action="store_true", help="no pedir confirmación")
+    c = sub.add_parser("construir", help="crea una librería nueva con algunas Performances de otra")
+    c.add_argument("origen")
+    c.add_argument("--perf", required=True, help="índices de Performances separados por comas, p. ej. 0,3,7")
+    c.add_argument("--salida", required=True)
+    c.add_argument("--sobrescribir", action="store_true")
     args = p.parse_args(argv)
+    ordenes = {"inspeccionar": _inspeccionar, "inventario": _inventario, "construir": _construir}
     try:
-        return _inspeccionar(args) if args.orden == "inspeccionar" else _inventario(args)
+        return ordenes[args.orden](args)
+    except FileExistsError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
     except ErrorFormato as e:
         print(f"Error: {e}", file=sys.stderr)
         return 2

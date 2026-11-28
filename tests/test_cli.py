@@ -72,3 +72,9 @@ def test_inventario_escribe_csv(tmp_path, capsys):
     assert main(["inventario", str(tmp_path), "--csv", str(csv), "--si"]) == 0
     texto = csv.read_text(encoding="utf-8")
     assert "lib.X7L" in texto and "ida_y_vuelta" in texto
+
+
+def test_inspeccionar_marca_waveforms_faltantes(tmp_path, capsys):
+    # la librería sintética no tiene EWFM, así que la waveform 1:1 falta
+    assert main(["inspeccionar", str(_libreria(tmp_path)), "--entradas", "PFM"]) == 0
+    assert "FALTAN: 1:1" in capsys.readouterr().out
