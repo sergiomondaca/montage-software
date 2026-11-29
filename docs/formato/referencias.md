@@ -14,12 +14,19 @@ fábrica** que usa la Performance: pares `u16` big-endian `(banco, número)`.
   el archivo (p. ej. "In the Distance" → (2,14), (2,15)).
 - Verificado en 8 librerías/respaldos: todas las demás referencias resuelven dentro del archivo.
 
-## Dentro de los datos de la Performance (DPFM) — parcial
-- Performances de 1 parte (carga de 6634 bytes): 8 bloques de elemento de 0x96 bytes desde 0x6B4.
-- En cada bloque, el byte +0x10 (y probablemente +0x11, u16 little-endian) es el número de
-  waveform: T9T9 muestra 0x0825 = 2085 (fábrica); Chick 1,2,3,4,4,5 = coincide con la lista del
-  índice; CS80 nº 11 → 0x3a, 0x37, 0x39.
-- El byte +0x0F vale 0x80 o 0x00 incluso en sonidos solo de fábrica; el banco no está claro.
-- Performances de varias partes (p. ej. Bosendorfer, 13996 bytes) tienen otra disposición.
-- **Pendiente (fase 2, al mezclar librerías):** ubicar banco y número con archivos de control
-  hechos en el teclado, para poder renumerar.
+## Dentro de los datos de la Performance (DPFM) ✔ 1 parte (2026-11-29)
+- Número de waveform: `u16 LE` en +0x10 de cada elemento. Banco (0 fábrica, 1 propio, 2–9 ranura):
+  un byte **antes** del número, a −0x8F (≤ 4.0.4) o −0x92 (4.0.5). Se dedujo alineando las 164
+  Performances de `KApro CS80.X7L` (banco 1) con su copia en un respaldo (ranura 5 = banco 6):
+  el único byte que pasa de 01 a 06 en cada elemento.
+- 1 parte, ≤ 4.0.4: carga de 6634 bytes, 8 elementos, número en 0x6C4 + k·0x96.
+- 1 parte, 4.0.5: carga de 6746 bytes, 8 elementos, número en 0x71F + k·0x99 (cada elemento crece
+  3 bytes, insertados justo antes del número).
+- El tamaño es fijo aunque la parte sea de otro tipo: 36 Performances de 6634/6746 bytes (batería u
+  otras) no coinciden con su índice. `dpfm.ubicar_referencias(..., esperadas)` las rechaza
+  (`NoSoportado`) en vez de reescribirlas.
+- Varias partes: tamaño 6634 + (N−1)·3685 cuando todas son AWM normales; cabeceras de parte de
+  0x2F6 contiguas, y la parte 1 se corre 0x2F6 por cada parte extra. Pero partes FM-X y de batería
+  miden distinto y el modelo simple solo acierta 6 de 87: **pendiente**. Quedan `NoSoportado`.
+- Cobertura en la colección local: 898 de 1047 Performances con waveforms propias o de ranura;
+  todas las que solo usan waveforms de fábrica (6669) no necesitan reescritura.
