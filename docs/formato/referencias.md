@@ -14,19 +14,16 @@ fábrica** que usa la Performance: pares `u16` big-endian `(banco, número)`.
   el archivo (p. ej. "In the Distance" → (2,14), (2,15)).
 - Verificado en 8 librerías/respaldos: todas las demás referencias resuelven dentro del archivo.
 
-## Dentro de los datos de la Performance (DPFM) ✔ 1 parte (2026-11-29)
-- Número de waveform: `u16 LE` en +0x10 de cada elemento. Banco (0 fábrica, 1 propio, 2–9 ranura):
-  un byte **antes** del número, a −0x8F (≤ 4.0.4) o −0x92 (4.0.5). Se dedujo alineando las 164
-  Performances de `KApro CS80.X7L` (banco 1) con su copia en un respaldo (ranura 5 = banco 6):
-  el único byte que pasa de 01 a 06 en cada elemento.
-- 1 parte, ≤ 4.0.4: carga de 6634 bytes, 8 elementos, número en 0x6C4 + k·0x96.
-- 1 parte, 4.0.5: carga de 6746 bytes, 8 elementos, número en 0x71F + k·0x99 (cada elemento crece
-  3 bytes, insertados justo antes del número).
-- El tamaño es fijo aunque la parte sea de otro tipo: 36 Performances de 6634/6746 bytes (batería u
-  otras) no coinciden con su índice. `dpfm.ubicar_referencias(..., esperadas)` las rechaza
-  (`NoSoportado`) en vez de reescribirlas.
-- Varias partes: tamaño 6634 + (N−1)·3685 cuando todas son AWM normales; cabeceras de parte de
-  0x2F6 contiguas, y la parte 1 se corre 0x2F6 por cada parte extra. Pero partes FM-X y de batería
-  miden distinto y el modelo simple solo acierta 6 de 87: **pendiente**. Quedan `NoSoportado`.
-- Cobertura en la colección local: 898 de 1047 Performances con waveforms propias o de ranura;
-  todas las que solo usan waveforms de fábrica (6669) no necesitan reescritura.
+## Dentro de los datos de la Performance (DPFM) ✔ (2026-11-29)
+- Los elementos de una parte AWM (8) y las teclas de una parte de batería (73) son registros
+  consecutivos `[u32 BE largo][cuerpo]` de largo fijo: **0x92** hasta 4.0.4, **0x95** en 4.0.5.
+  En el cuerpo: 2.º byte = banco (0 fábrica, 1 propio, 2–9 ranura 1–8); 2 últimos bytes = número
+  de waveform (u16 LE). Deducido alineando las 164 Performances de `KApro CS80.X7L` (banco 1) con su
+  copia en un respaldo (ranura 5 = banco 6): el único byte que pasa de 01 a 06 por elemento.
+- `dpfm.ubicar_referencias` busca esas cadenas (8 o 73 registros seguidos del largo de la versión)
+  en cualquier parte de la carga, así que sirve para Performances de 1 o varias partes.
+- Cobertura en la colección local: 990 de 1047 Performances con waveforms propias o de ranura
+  coinciden exactamente con su índice. Las 57 restantes (p. ej. "Dark Mini" de MONTAGE_Expanded, o
+  "SX Jump" del respaldo, cuyo índice lista una waveform que no aparece en ningún elemento: ¿índice
+  desactualizado tras editar?) quedan `NoSoportado` y no se reescriben nunca.
+- Los sonidos que solo usan waveforms de fábrica no necesitan reescritura.

@@ -10,18 +10,12 @@ from montage_sonidos.inventario import buscar, solo_en_nube
 from montage_sonidos.referencias import referencias_waveform
 from montage_sonidos.ysfc import abrir_ysfc
 
-from conftest import COLECCION
+from conftest import COLECCION, carga_perf
 
 
 def carga_una_parte(tam, base, paso, refs):
-    # el banco de cada elemento está antes de su número: −0x8F (≤ 4.0.4) o −0x92 (4.0.5)
-    atras = 0x92 if tam == 6746 else 0x8F
-    carga = bytearray(tam)
-    for k, (banco, n) in enumerate(refs):
-        o = base + k * paso + 0x10
-        struct.pack_into("<H", carga, o, n)
-        carga[o - atras] = banco
-    return bytes(carga)
+    version = "4.0.5" if tam == 6746 else "4.0.3"
+    return carga_perf(refs, version)
 
 
 def pares(refs):
@@ -61,9 +55,29 @@ def test_reescribe_banco_de_ranura_a_propio():
     assert pares(ubicar_referencias(nueva, "4.0.5")) == [(1, 1)]
 
 
-def test_tamano_desconocido_es_no_soportado():
+def test_sin_cadena_de_elementos_no_hay_referencias():
+    carga = bytes(7000)
+    assert ubicar_referencias(carga, "4.0.3") == []
     with pytest.raises(NoSoportado):
-        ubicar_referencias(bytes(7000), "4.0.3")
+        ubicar_referencias(carga, "4.0.3", [(1, 1)])
+
+
+def test_ubica_varias_partes():
+    carga = bytearray(carga_perf([(1, 4)], "4.0.3", tam=10319, base=0x9AA))
+    otra = carga_perf([(1, 9), (0, 30)], "4.0.3", tam=10319, base=0x1600)
+    carga[0x1600:0x1600 + 8 * 0x96] = otra[0x1600:0x1600 + 8 * 0x96]
+    assert pares(ubicar_referencias(bytes(carga), "4.0.3")) == [(1, 4), (1, 9)]
+
+
+def test_ubica_teclas_de_bateria():
+    refs = [(1, n) for n in range(1, 74)]
+    carga = carga_perf(refs, "4.0.3", n=73, tam=16384, base=0x100)
+    assert len(ubicar_referencias(carga, "4.0.3", refs)) == 73
+
+
+def test_cadena_de_otro_largo_no_cuenta():
+    carga = carga_perf([(1, 4)], "4.0.3", n=5)  # 5 registros: no es ni parte AWM ni batería
+    assert ubicar_referencias(carga, "4.0.3") == []
 
 
 def _performances_locales():
@@ -83,18 +97,14 @@ def _performances_locales():
 
 
 def test_cobertura_en_la_coleccion():
-    """Sobre todos los archivos locales: las Performances de 1 parte casi siempre coinciden con su
-    índice; las que no (partes de batería con el mismo tamaño) quedan NoSoportado al verificar."""
-    soportados, no_cuadran, por_tamano = 0, [], Counter()
+    """Sobre todos los archivos locales: casi todas las Performances con waveforms propias o de ranura
+    coinciden con su índice; las que no quedan NoSoportado al verificar (nunca se reescriben)."""
+    soportados, no_cuadran = 0, []
     for p, version, e, carga in _performances_locales():
         esperado = set(pares(referencias_waveform(e)))
         if not esperado:
             continue
-        try:
-            hallado = set(pares(ubicar_referencias(carga, version)))
-        except NoSoportado:
-            por_tamano[(version >= "4.0.5", len(carga))] += 1
-            continue
+        hallado = set(pares(ubicar_referencias(carga, version)))
         if hallado == esperado:
             soportados += 1
             assert ubicar_referencias(carga, version, esperado)  # no lanza
@@ -102,8 +112,7 @@ def test_cobertura_en_la_coleccion():
             no_cuadran.append((p.name, e.nombre.strip()))
             with pytest.raises(NoSoportado):
                 ubicar_referencias(carga, version, esperado)
-    total = soportados + len(no_cuadran) + sum(por_tamano.values())
-    print(f"\nsoportados {soportados}/{total}; no cuadran {len(no_cuadran)}; "
-          f"varias partes: {sum(por_tamano.values())}")
+    total = soportados + len(no_cuadran)
+    print(f"\nsoportados {soportados}/{total}; no cuadran {len(no_cuadran)}")
     if total:
-        assert soportados / (soportados + len(no_cuadran)) > 0.95  # 1 parte: casi todo cuadra
+        assert soportados / total > 0.9

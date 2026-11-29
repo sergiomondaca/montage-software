@@ -60,16 +60,22 @@ def _cola(*refs):
     return b"".join(struct.pack(">HH", b, n) for b, n in refs)
 
 
-def carga_perf(refs, version="4.0.3"):
-    """Carga DPFM de 1 parte con los elementos dados [(banco, nº)…]: número en +0x10 del elemento y
-    banco antes (−0x8F hasta 4.0.4, −0x92 en 4.0.5)."""
+def carga_perf(refs, version="4.0.3", n=8, base=None, tam=None):
+    """Carga DPFM con una cadena de `n` registros [u32 BE largo][cuerpo] (8 = elementos de una parte,
+    73 = teclas de batería): banco en el 2.º byte del cuerpo, número u16 LE en los 2 últimos.
+    refs: [(banco, nº)…] para los primeros registros; el resto queda vacío."""
     nuevo = version >= "4.0.5"
-    tam, base, paso, atras = (6746, 0x70F, 0x99, 0x92) if nuevo else (6634, 0x6B4, 0x96, 0x8F)
+    largo = 0x95 if nuevo else 0x92
+    tam = tam or (6746 if nuevo else 6634)
+    base = base if base is not None else (0x70F if nuevo else 0x6B4) - 4
     carga = bytearray(tam)
-    for k, (banco, n) in enumerate(refs):
-        o = base + k * paso + 0x10
-        struct.pack_into("<H", carga, o, n)
-        carga[o - atras] = banco
+    for k in range(n):
+        s = base + k * (4 + largo)
+        struct.pack_into(">I", carga, s, largo)
+        if k < len(refs):
+            banco, num = refs[k]
+            carga[s + 5] = banco
+            struct.pack_into("<H", carga, s + 4 + largo - 2, num)
     return bytes(carga)
 
 
