@@ -113,9 +113,12 @@ fase.
 2. Asigna números nuevos 1…N sin choques; deduplica por (archivo de origen o contenido igual, nº).
 3. Convierte cada sonido al formato 4.0.5 si viene de uno anterior.
 4. Reescribe en cada sonido: lista del índice (cola EPFM) y, en la carga DPFM, número y banco de
-   cada elemento (banco → 1). Arpegios, motion sequences y curvas de usuario no se renumeran: por
-   cada tipo se admite un solo origen en la librería y su bloque se copia entero; dos orígenes con
-   el mismo tipo bloquean la generación con un motivo que nombra ambos archivos.
+   cada elemento (banco → 1). Arpegios y curvas de usuario (incluidos los de ranura de un respaldo)
+   se referencian también con (banco, nº): se copian solo los usados, numerados desde 0 en el banco
+   1, y se reescriben las referencias (cambio del 2026-11-29, tras el hito 3: copiar el bloque entero
+   dejaba referencias a "ranura N" que en una librería apuntan a otra cosa). Si un sonido usa uno que
+   no está en su archivo, es un motivo. Las motion sequences se siguen copiando enteras, de un solo
+   origen: no se halló cómo las referencia una Performance.
 5. Copia las waveforms (EWFM/DWFM, EWIM/DWIM) y demás dependencias con sus números nuevos.
 6. Escribe a temporal, relee y verifica (§3), reemplaza.
 

@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from montage_sonidos.dpfm import NoSoportado, ubicar_referencias, reescribir_referencias
+from montage_sonidos.dpfm import (NoSoportado, reescribir_arpegios, reescribir_curvas, reescribir_referencias,
+                                  ubicar_arpegios, ubicar_curvas, ubicar_referencias)
 from montage_sonidos.entradas import datos_de, entradas
 from montage_sonidos.inventario import buscar, solo_en_nube
 from montage_sonidos.referencias import referencias_waveform
@@ -116,3 +117,54 @@ def test_cobertura_en_la_coleccion():
     print(f"\nsoportados {soportados}/{total}; no cuadran {len(no_cuadran)}")
     if total:
         assert soportados / total > 0.9
+
+
+# --- Arpegios y curvas de usuario: (banco, nº) como las waveforms ---
+
+def test_ubica_arpegios_de_usuario_y_de_ranura():
+    carga = carga_perf([], "4.0.5", arps=[[0x1763, 0x2803, 0x2901, 0, 0x01AF]])
+    assert pares(ubicar_arpegios(carga)) == [(1, 3), (2, 1)]   # los de fábrica (< 0x2800) no cuentan
+
+
+def test_ubica_arpegios_de_cada_parte():
+    carga = carga_perf([], "4.0.3", tam=10319, partes=3, arps=[[0x2800], [], [0, 0, 0, 0, 0, 0, 0, 0x2C07]])
+    assert pares(ubicar_arpegios(carga)) == [(1, 0), (5, 7)]
+
+
+def test_reescribe_arpegios():
+    carga = carga_perf([], "4.0.3", arps=[[0x2901, 0x1763, 0x2803]])
+    nueva = reescribir_arpegios(carga, {(2, 1): (1, 0)})
+    assert pares(ubicar_arpegios(nueva)) == [(1, 0), (1, 3)]
+    assert len(nueva) == len(carga) and sum(a != b for a, b in zip(nueva, carga)) == 2
+
+
+def test_ubica_y_reescribe_curvas():
+    carga = carga_perf([], "4.0.5", partes=2, tam=10463, curvas=[(0, 6, 6, 0), (1, 15, 1, 1)])
+    assert pares(ubicar_curvas(carga)) == [(6, 0), (1, 1)]
+    nueva = reescribir_curvas(carga, {(6, 0): (1, 2)})
+    assert pares(ubicar_curvas(nueva)) == [(1, 2), (1, 1)]
+    assert len(nueva) == len(carga)
+
+
+def test_carga_sin_estructura_es_no_soportado():
+    for f in (ubicar_arpegios, ubicar_curvas):
+        with pytest.raises(NoSoportado):
+            f(bytes(7000))
+
+
+def test_arpegios_y_curvas_en_la_coleccion():
+    """En todos los archivos locales la estructura se entiende y cada arpegio o curva de usuario
+    existe en el propio archivo; solo un respaldo puede apuntar a una ranura que no trae."""
+    from montage_sonidos.ysfc import abrir_ysfc as abrir
+    ids = {}
+    fuera = []
+    for p, version, e, carga in _performances_locales():
+        if p not in ids:
+            a = abrir(p)
+            ids[p] = {t: {(x.id >> 16, x.id & 0xFFFF) for x in entradas(b, a.version)}
+                      for t in ("ARP", "CRV") for b in a.bloques if b.id == "E" + t}
+        for tipo, f in (("ARP", ubicar_arpegios), ("CRV", ubicar_curvas)):
+            for r in f(carga):                                     # no lanza
+                if (r.banco, r.numero) not in ids[p].get(tipo, set()):
+                    fuera.append((p.name, tipo, e.nombre.strip(), r.banco, r.numero))
+    assert all(nombre.upper().endswith(".X7A") for nombre, *_ in fuera), fuera

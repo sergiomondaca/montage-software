@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from montage_sonidos.dpfm import ubicar_referencias
+from montage_sonidos.dpfm import ubicar_arpegios, ubicar_curvas, ubicar_referencias
 from montage_sonidos.entradas import datos_de, entradas
 from montage_sonidos.mezcla import ErrorMezcla, Seleccion, construir_mezcla, revisar
 from montage_sonidos.referencias import referencias_waveform
@@ -99,21 +99,81 @@ def test_ranura_sin_muestras_es_motivo(tmp_path):
     assert not (tmp_path / "x.X7L").exists()
 
 
-def test_dos_origenes_con_arpegios_es_motivo(tmp_path):
-    a = escribir(tmp_path, "a.X7L", libreria_real([("A", [(1, 1)])], [(0x10001, "x", 1)], extras=[("ARP", 2)]))
-    b = escribir(tmp_path, "b.X7L", libreria_real([("B", [(1, 1)])], [(0x10001, "y", 1)], extras=[("ARP", 1)]))
+def extras(ruta, tipo):
+    """{id: carga} de las entradas de usuario de un tipo (ARP, MSQ, CRV)."""
+    a = leer_ysfc(Path(ruta).read_bytes())
+    b = next((x for x in a.bloques if x.id == "E" + tipo), None)
+    return {e.id: bytes(datos_de(a, tipo, e)) for e in entradas(b, a.version)} if b else {}
+
+
+def refs_de(ruta, f):
+    a = leer_ysfc(Path(ruta).read_bytes())
+    es = entradas(next(b for b in a.bloques if b.id == "EPFM"), a.version)
+    return [[(r.banco, r.numero) for r in f(bytes(datos_de(a, "PFM", e)))] for e in es]
+
+
+def test_dos_origenes_con_motion_sequences_es_motivo(tmp_path):
+    a = escribir(tmp_path, "a.X7L", libreria_real([("A", [(1, 1)])], [(0x10001, "x", 1)], extras=[("MSQ", 2)]))
+    b = escribir(tmp_path, "b.X7L", libreria_real([("B", [(1, 1)])], [(0x10001, "y", 1)], extras=[("MSQ", 1)]))
     m = " ".join(revisar([Seleccion(a, 0), Seleccion(b, 0)]))
     assert "a.X7L" in m and "b.X7L" in m
 
 
-def test_arpegios_de_un_solo_origen_se_copian(tmp_path):
-    a = escribir(tmp_path, "a.X7L", libreria_real([("A", [(1, 1)])], [(0x10001, "x", 1)], extras=[("ARP", 2)]))
-    b = escribir(tmp_path, "b.X7L", libreria_real([("B", [(1, 1)])], [(0x10001, "y", 1)]))
+def test_arpegios_de_dos_origenes_se_copian_los_usados_y_se_renumeran(tmp_path):
+    a = escribir(tmp_path, "a.X7L", libreria_real(
+        [("A", [(1, 1)], {"arps": [[0x2801, 0x1763]]})], [(0x10001, "x", 1)], extras=[("ARP", 3)], etiqueta="a"))
+    b = escribir(tmp_path, "b.X7L", libreria_real(
+        [("B", [(1, 1)], {"arps": [[0x2800, 0x2800]]})], [(0x10001, "y", 1)], extras=[("ARP", 1)], etiqueta="b"))
     destino = tmp_path / "mia.X7L"
-    inf = construir_mezcla([Seleccion(b, 0), Seleccion(a, 0)], destino)
+    construir_mezcla([Seleccion(a, 0), Seleccion(b, 0)], destino)
+    assert extras(destino, "ARP") == {0x10000: b"aARP10001", 0x10001: b"bARP10000"}
+    assert refs_de(destino, ubicar_arpegios) == [[(1, 0)], [(1, 1), (1, 1)]]
+
+
+def test_arpegio_y_curva_de_ranura_del_respaldo_quedan_propios(tmp_path):
+    r = escribir(tmp_path, "Backup.X7A", libreria_real(
+        [("SX Uno", [(1, 3)], {"arps": [[0x2905, 0x2800]], "curvas": [(0, 6, 6, 1)]})],
+        [(0x10003, "propia", 7)], grupo=0x3F2, version="4.0.5",
+        extras=[("ARP", [0x10000, 0x20005]), ("CRV", [0x10000, 0x60001])]))
+    destino = tmp_path / "sx.X7L"
+    inf = construir_mezcla([Seleccion(r, 0)], destino)
+    assert "Se copiaron 2 arpegios de usuario." in inf.avisos
+    assert "Se copió 1 curva de usuario." in inf.avisos
+    assert extras(destino, "ARP") == {0x10000: b"ARP20005", 0x10001: b"ARP10000"}
+    assert extras(destino, "CRV") == {0x10000: b"CRV60001"}
+    assert refs_de(destino, ubicar_arpegios) == [[(1, 0), (1, 1)]]
+    assert refs_de(destino, ubicar_curvas) == [[(1, 0)]]
+
+
+def test_sin_arpegios_de_usuario_no_se_copia_el_bloque(tmp_path):
+    a = escribir(tmp_path, "a.X7L", libreria_real(
+        [("A", [(1, 1)], {"arps": [[0x1763]]})], [(0x10001, "x", 1)], extras=[("ARP", 2)]))
+    destino = tmp_path / "mia.X7L"
+    construir_mezcla([Seleccion(a, 0)], destino)
     _, _, ids = leer(destino)
-    assert "EARP" in ids and "DARP" in ids
-    assert any("arpegios" in x for x in inf.avisos)
+    assert "EARP" not in ids
+
+
+def test_arpegio_o_curva_que_falta_es_motivo(tmp_path):
+    r = escribir(tmp_path, "Backup.X7A", libreria_real(
+        [("SX Arp", [(1, 3)], {"arps": [[0x2A02]]}), ("SX Curva", [(1, 3)], {"curvas": [(0, 0, 4, 0)]})],
+        [(0x10003, "propia", 7)], grupo=0x3F2, version="4.0.5"))
+    m = revisar([Seleccion(r, 0), Seleccion(r, 1)])
+    assert len(m) == 2
+    assert "SX Arp" in m[0] and "arpegio" in m[0] and "ranura 2" in m[0]
+    assert "SX Curva" in m[1] and "curva" in m[1] and "ranura 3" in m[1]
+
+
+def test_estructura_desconocida_es_motivo(tmp_path, monkeypatch):
+    a = escribir(tmp_path, "a.X7L", libreria_real([("A", [(1, 1)])], [(0x10001, "x", 1)]))
+    import montage_sonidos.mezcla as mezcla
+    from montage_sonidos.dpfm import NoSoportado
+
+    def falla(carga):
+        raise NoSoportado("forma desconocida")
+    monkeypatch.setattr(mezcla, "ubicar_arpegios", falla)
+    m = revisar([Seleccion(a, 0)])
+    assert len(m) == 1 and "«A»" in m[0]
 
 
 def test_versiones_distintas_es_motivo(tmp_path):
@@ -182,3 +242,29 @@ def test_cli_mezclar(tmp_path, dos_libs, capsys):
     assert "Sonidos (3)" in capsys.readouterr().out
     assert main(["mezclar", str(destino), f"{a}:0"]) == 2          # ya existe
     assert main(["mezclar", str(tmp_path / "y.X7L"), str(a)]) == 2  # sin índices
+
+
+def test_sonidos_reales_del_respaldo_conservan_sus_arpegios(tmp_path):
+    """Con el respaldo real: cada arpegio de usuario o de ranura que usa un sonido llega a la librería
+    con su contenido original, y la referencia apunta a él."""
+    respaldo = Path(__file__).parents[1] / "salida" / "MontageBackup.X7A"
+    if not respaldo.exists():
+        pytest.skip("no está el respaldo")
+    a = leer_ysfc(respaldo.read_bytes())
+    perfs = entradas(next(b for b in a.bloques if b.id == "EPFM"), a.version)
+    origen_arps = extras(respaldo, "ARP")
+    candidatos = []
+    for i, e in enumerate(perfs):
+        if (e.id >> 12) != 0x3F2:                                    # banco User
+            continue
+        usados = ubicar_arpegios(bytes(datos_de(a, "PFM", e)))
+        if usados:
+            candidatos.append((-max(r.banco for r in usados), i, [((r.banco << 16) | r.numero) for r in usados]))
+    elegidos = [(i, ids) for _, i, ids in sorted(candidatos) if not revisar([Seleccion(respaldo, i)])][:4]
+    assert any(x >> 16 >= 2 for _, ids in elegidos for x in ids), "ninguno usa arpegios de ranura"
+    destino = tmp_path / "sx.X7L"
+    construir_mezcla([Seleccion(respaldo, i) for i, _ in elegidos], destino)
+    nuevos = extras(destino, "ARP")
+    for (i, ids_viejos), refs in zip(elegidos, refs_de(destino, ubicar_arpegios)):
+        assert all(b == 1 for b, _ in refs)                          # en una librería todo es propio
+        assert [nuevos[(b << 16) | n] for b, n in refs] == [origen_arps[x] for x in ids_viejos]

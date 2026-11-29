@@ -87,3 +87,110 @@ def reescribir_referencias(carga: bytes, version: str, mapa: dict[tuple[int, int
             struct.pack_into("<H", nueva, r.offset_numero, numero)
             nueva[r.offset_banco] = banco
     return bytes(nueva)
+
+
+# --- Arpegios y curvas de usuario ---------------------------------------------------------------
+#
+# La carga empieza con 5 secciones comunes [u32 BE largo][cuerpo], sigue un u32 con el nº de partes y
+# una cabecera [u32 largo][cuerpo] por parte (754 bytes; 762 en 4.0.5). Los últimos 144 bytes de cada
+# cabecera son 16 registros de asignación de controlador de 9 bytes: byte 3 = banco de la curva
+# (0 = fábrica, 1 = el propio archivo, 2–9 = ranura 1–8), byte 5 = su número. Al final de la carga hay
+# un registro [u32 0x3A][58 bytes] por parte; sus primeros 16 bytes son los 8 arpegios (u16 LE):
+# < 0x2800 = de fábrica; si no, 0x2800 + (banco − 1) × 0x100 + nº. Verificado en toda la colección.
+# Ver docs/formato/referencias.md.
+
+LARGO_ARP = 0x3A
+BASE_ARP = 0x2800
+_TAM_ASIGNACIONES = 16 * 9
+
+
+@dataclass
+class RefCampo:
+    offset: int
+    banco: int
+    numero: int
+
+
+def _u32(carga: bytes, p: int) -> int:
+    if p + 4 > len(carga):
+        raise NoSoportado("la carga de la Performance es más corta de lo esperado")
+    return struct.unpack_from(">I", carga, p)[0]
+
+
+def _estructura(carga: bytes) -> tuple[list[tuple[int, int]], list[int]]:
+    """(inicio, largo) del cuerpo de cada cabecera de parte, e inicio del cuerpo de cada registro de
+    arpegios. Lanza NoSoportado si la carga no tiene la forma conocida."""
+    p = 0
+    for _ in range(5):
+        p += 4 + _u32(carga, p)
+    n = _u32(carga, p)
+    p += 4
+    if not 1 <= n <= 16:
+        raise NoSoportado(f"nº de partes inesperado ({n})")
+    cabeceras = []
+    for _ in range(n):
+        largo = _u32(carga, p)
+        if largo < _TAM_ASIGNACIONES or p + 4 + largo > len(carga):
+            raise NoSoportado("cabecera de parte con un largo inesperado")
+        cabeceras.append((p + 4, largo))
+        p += 4 + largo
+    arps, q = [], len(carga)
+    while len(arps) < n and q - 4 - LARGO_ARP >= p and _u32(carga, q - 4 - LARGO_ARP) == LARGO_ARP:
+        arps.insert(0, q - LARGO_ARP)
+        q -= 4 + LARGO_ARP
+    if len(arps) != n:
+        raise NoSoportado("no hay un registro de arpegios por parte al final de la Performance")
+    return cabeceras, arps
+
+
+def ubicar_arpegios(carga: bytes) -> list[RefCampo]:
+    """Arpegios que no son de fábrica, en orden de parte y de casilla (offset = el u16)."""
+    refs = []
+    for s in _estructura(carga)[1]:
+        for k in range(8):
+            v = struct.unpack_from("<H", carga, s + 2 * k)[0]
+            if v >= BASE_ARP:
+                banco = (v - BASE_ARP >> 8) + 1
+                if banco > 9:
+                    raise NoSoportado(f"número de arpegio fuera de rango (0x{v:04X})")
+                refs.append(RefCampo(s + 2 * k, banco, v & 0xFF))
+    return refs
+
+
+def ubicar_curvas(carga: bytes) -> list[RefCampo]:
+    """Curvas de usuario en las asignaciones de controlador de cada parte (offset = el registro)."""
+    refs = []
+    for ini, largo in _estructura(carga)[0]:
+        base = ini + largo - _TAM_ASIGNACIONES
+        for k in range(16):
+            q = base + 9 * k
+            if carga[q + 3] > 9:
+                raise NoSoportado("banco de curva fuera de rango")
+            if carga[q + 3] >= 1:
+                refs.append(RefCampo(q, carga[q + 3], carga[q + 5]))
+    return refs
+
+
+def _nuevo_numero(banco: int, numero: int) -> None:
+    if not (1 <= banco <= 9 and 0 <= numero <= 0xFF):
+        raise ValueError(f"referencia inválida ({banco}, {numero})")
+
+
+def reescribir_arpegios(carga: bytes, mapa: dict[tuple[int, int], tuple[int, int]]) -> bytes:
+    nueva = bytearray(carga)
+    for r in ubicar_arpegios(carga):
+        if (r.banco, r.numero) in mapa:
+            banco, numero = mapa[(r.banco, r.numero)]
+            _nuevo_numero(banco, numero)
+            struct.pack_into("<H", nueva, r.offset, BASE_ARP + ((banco - 1) << 8) + numero)
+    return bytes(nueva)
+
+
+def reescribir_curvas(carga: bytes, mapa: dict[tuple[int, int], tuple[int, int]]) -> bytes:
+    nueva = bytearray(carga)
+    for r in ubicar_curvas(carga):
+        if (r.banco, r.numero) in mapa:
+            banco, numero = mapa[(r.banco, r.numero)]
+            _nuevo_numero(banco, numero)
+            nueva[r.offset + 3], nueva[r.offset + 5] = banco, numero
+    return bytes(nueva)

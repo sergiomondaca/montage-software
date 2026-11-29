@@ -60,15 +60,43 @@ def _cola(*refs):
     return b"".join(struct.pack(">HH", b, n) for b, n in refs)
 
 
-def carga_perf(refs, version="4.0.3", n=8, base=None, tam=None):
-    """Carga DPFM con una cadena de `n` registros [u32 BE largo][cuerpo] (8 = elementos de una parte,
-    73 = teclas de batería): banco en el 2.º byte del cuerpo, número u16 LE en los 2 últimos.
-    refs: [(banco, nº)…] para los primeros registros; el resto queda vacío."""
+def carga_perf(refs, version="4.0.3", n=8, base=None, tam=None, partes=1, arps=(), curvas=()):
+    """Carga DPFM con la estructura real: 5 secciones comunes, nº de partes, cabeceras de parte
+    (754 bytes, 762 en 4.0.5; sus últimos 144 son 16 registros de controlador de 9 bytes), y al final
+    un registro [u32 0x3A][58] de arpegios por parte (8 u16 LE). Más una cadena de `n` registros
+    [u32 BE largo][cuerpo] (8 = elementos de una parte, 73 = teclas de batería): banco en el 2.º byte
+    del cuerpo, número u16 LE en los 2 últimos.
+    refs: [(banco, nº)…] para los primeros registros; el resto queda vacío.
+    arps: [[u16 × hasta 8] por parte]. curvas: [(parte, registro, banco, nº)]."""
     nuevo = version >= "4.0.5"
     largo = 0x95 if nuevo else 0x92
     tam = tam or (6746 if nuevo else 6634)
     base = base if base is not None else (0x70F if nuevo else 0x6B4) - 4
     carga = bytearray(tam)
+    comun, lp = (512, 762) if nuevo else (432, 754)
+    struct.pack_into(">I", carga, 0, comun)
+    p = 4 + comun
+    for _ in range(4):
+        struct.pack_into(">I", carga, p, 4)
+        p += 8
+    struct.pack_into(">I", carga, p, partes)
+    p += 4
+    cabeceras = []
+    for _ in range(partes):
+        struct.pack_into(">I", carga, p, lp)
+        cabeceras.append(p + 4)
+        for j in range(16):
+            carga[p + 4 + lp - 144 + 9 * j + 5] = 5   # tipo de curva de fábrica
+        p += 4 + lp
+    for parte, j, banco, num in curvas:
+        q = cabeceras[parte] + lp - 144 + 9 * j
+        carga[q], carga[q + 3], carga[q + 5] = 1, banco, num
+    for k in range(partes):
+        s = tam - 62 * (partes - k)
+        struct.pack_into(">I", carga, s, 0x3A)
+        valores = list(arps[k]) if k < len(arps) else []
+        for j, v in enumerate(valores):
+            struct.pack_into("<H", carga, s + 4 + 2 * j, v)
     for k in range(n):
         s = base + k * (4 + largo)
         struct.pack_into(">I", carga, s, largo)
@@ -79,10 +107,13 @@ def carga_perf(refs, version="4.0.3", n=8, base=None, tam=None):
     return bytes(carga)
 
 
-def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=()):
+def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=(), etiqueta=""):
     """Como libreria(), pero con cargas DPFM de verdad.
-    perfs: [(nombre, [(banco, nº)…])] — cola y elementos iguales (los de banco 0 solo en la carga).
-    wfs: [(id, nombre, tamaño de muestras)]. extras: [(tipo, n_entradas)], p. ej. [("ARP", 2)]."""
+    perfs: [(nombre, [(banco, nº)…])] o [(nombre, refs, {arps=…, curvas=…})] — cola y elementos
+    iguales (los de banco 0 solo en la carga).
+    wfs: [(id, nombre, tamaño de muestras)].
+    extras: [(tipo, n_entradas)] con ids 0x10000+k, o [(tipo, [ids…])]; p. ej. [("ARP", 2)].
+    La carga de cada entrada extra es f"{etiqueta}{tipo}{id:x}"."""
     flags = b"\x00\x00\x00\x02\x00\x02" + (b"\x00" * 4 if version >= "4.0.4" else b"")
     bloques, datos = [], []
 
@@ -96,12 +127,17 @@ def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=()):
         bloques.append(("E" + tipo, bloque_registros("E" + tipo, regs_e)))
         datos.append(("D" + tipo, bloque_registros("D" + tipo, regs_d)))
 
-    par("PFM", [((grupo << 12) + i, f"1:{n}", n, _cola(*[x for x in r if x[0]]), carga_perf(r, version))
-                for i, (n, r) in enumerate(perfs)])
+    filas = []
+    for i, (n, r, *op) in enumerate(perfs):
+        filas.append(((grupo << 12) + i, f"1:{n}", n, _cola(*[x for x in r if x[0]]),
+                      carga_perf(r, version, **(op[0] if op else {}))))
+    par("PFM", filas)
     if wfs:
         par("WFM", [(i, f"256:{n}", "", b"", n.encode()[:4].ljust(4, b"_")) for i, n, _ in wfs])
-    for tipo, cuantos in extras:
-        par(tipo, [(k, f"1:{tipo}{k}", f"{tipo}{k}", b"", b"ar") for k in range(cuantos)])
+    for tipo, cuales in extras:
+        ids = [0x10000 + k for k in range(cuales)] if isinstance(cuales, int) else list(cuales)
+        par(tipo, [(i, f"1:{tipo}{i:x}", f"{tipo}{i:x}", b"", f"{etiqueta}{tipo}{i:x}".encode())
+                   for i in ids])
     par("SYS", [(0, "0:sys", "sys", b"", b"sys")])
     if wfs:
         par("WIM", [(i, f"256:{n}", "", b"", n.encode()[:1] * t) for i, n, t in wfs])
