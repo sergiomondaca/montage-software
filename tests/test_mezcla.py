@@ -283,3 +283,19 @@ def test_desde_un_respaldo_sale_con_la_cabecera_de_una_libreria(tmp_path):
     assert struct.unpack_from(">I", datos, 0x30)[0] == 0x51
     assert datos[0x40 + cat:0x40 + cat + 0x51] == b"\xff" * 0x50 + b"\x00"
     assert b"MONTAGE_Expanded" not in datos
+
+
+def ids_perf(ruta):
+    a = leer_ysfc(Path(ruta).read_bytes())
+    return [e.id for e in entradas(next(b for b in a.bloques if b.id == "EPFM"), a.version)]
+
+
+@pytest.mark.parametrize("version, grupo", [("4.0.2", 0x3F1), ("4.0.3", 0x3F1), ("4.0.4", 0x3F2), ("4.0.5", 0x3F2)])
+def test_grupo_de_las_performances_segun_la_version(tmp_path, version, grupo):
+    """Las librerías hasta 4.0.3 numeran sus Performances 0x3F1000+k; KApro CS80 (4.0.4), 0x3F2000+k.
+    Con 0x3F1 en 4.0.5 el teclado carga la librería pero no muestra ningún sonido."""
+    a = escribir(tmp_path, "a.X7L", libreria_real(
+        [("Uno", [(1, 1)]), ("Dos", [(1, 1)])], [(0x10001, "x", 1)], grupo=0x3F2, version=version))
+    destino = tmp_path / "mia.X7L"
+    construir_mezcla([Seleccion(a, 0), Seleccion(a, 1)], destino)
+    assert ids_perf(destino) == [(grupo << 12), (grupo << 12) + 1]

@@ -36,7 +36,10 @@ RENUMERADOS = {"ARP": ("el arpegio", "arpegios", 256), "CRV": ("la curva", "curv
 OMITIR = {"LST": "Live Sets", "FVT": "favoritos", "SNG": "songs", "BLK": "bloques",
           "PAT": "patterns", "PCH": "cadenas de patterns"}
 ORDEN = ["PFM", "WFM", "ARP", "MSQ", "CRV", "SYS", "WIM"]
-GRUPO_LIBRERIA = 0x3F1
+def grupo_libreria(version: str) -> int:
+    """Grupo de los ids de Performance de una librería: 0x3F1 hasta 4.0.3, 0x3F2 desde 4.0.4 (como
+    KApro CS80). Con 0x3F1 en 4.0.5 el teclado carga la librería pero no muestra sus sonidos."""
+    return 0x3F2 if tuple(int(x) for x in version.split(".")) >= (4, 0, 4) else 0x3F1
 
 
 class ErrorMezcla(Exception):
@@ -258,7 +261,7 @@ def construir_mezcla(selecciones: list[Seleccion], destino: Path,
         cola = b"".join(struct.pack(">HH", *mapa[r]) for r in refs) + e.cola[4 * len(refs):]
         perfs.append(dataclasses.replace(e, cola=cola))
         cargas_pfm.append(carga)
-    ids_perf = [(GRUPO_LIBRERIA << 12) + k for k in range(len(perfs))]
+    ids_perf = [(grupo_libreria(plan.version) << 12) + k for k in range(len(perfs))]
 
     bloques: dict[str, tuple[list, list]] = {"PFM": _par("PFM", perfs, cargas_pfm, ids_perf)}
     if plan.copias:
