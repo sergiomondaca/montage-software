@@ -17,8 +17,8 @@ arma, y generarlo listo para cargar en el MONTAGE 7 (fw 3.51), sin sonidos mudos
 **Metas**
 - A. Mezclar en una librería sonidos de varias `.X7L` (librerías compradas).
 - B. Incluir los sonidos propios (prefijo SX) del respaldo `.X7A`: las waveforms que usan desde
-  ranuras de librería se copian desde la `.X7L` del PC y pasan a ser propias de la librería nueva
-  (librería autosuficiente).
+  ranuras de librería se copian **desde el mismo respaldo** (trae las muestras de cada ranura) y
+  pasan a ser propias de la librería nueva (librería autosuficiente).
 - Medidor de tamaño, y aviso de si cabe junto a las librerías cargadas hoy (último respaldo).
 
 **No-metas (esta fase)**
@@ -59,6 +59,10 @@ arma, y generarlo listo para cargar en el MONTAGE 7 (fw 3.51), sin sonidos mudos
 - **Pares de control gratuitos:** el respaldo contiene, ya convertidas por el teclado a 4.0.5, las
   librerías cargadas en sus ranuras (ranura 1 = MONTAGE_Expanded, ranura 5 = KApro CS80), cuyas
   `.X7L` originales en formato viejo están en el PC.
+- **El respaldo trae las muestras de las ranuras:** DWIM de `MontageBackup.X7A` = 855 MB (banco 2:
+  169 MB, banco 6: 470 MB, banco 7: 209 MB, banco 8: 2,3 MB). Los sonidos SX pueden llevarse sus
+  waveforms de ranura —incluidas las ranuras 6 y 7, sin copia en el PC— sin conversión de formato
+  (todo es 4.0.5). Solo falta lo que el respaldo no trae (banco 9 = ranura 8).
 - **Otras dependencias:** arpegios de usuario (Expanded 30, Oriental 15, Bosendorfer 1), motion
   sequences (CS80 16, respaldo 16) y curvas (CS80 2, respaldo 3). Al mezclar chocan igual que las
   waveforms.
@@ -91,8 +95,8 @@ fase.
 - **+** en cada sonido de Catálogo y Mis sonidos. Si un sonido no se puede incluir, el **+** queda
   desactivado con el motivo al pasar el mouse (p. ej. "le falta una waveform de la ranura 6, que no
   está en tus carpetas").
-- Sonidos de una `.X7L` que apuntan a otra ranura (p. ej. 8 de Bosendorfer, banco 2) y sonidos SX
-  que usan las ranuras 6 o 7 (sin copia en el PC) no se pueden incluir: **+** desactivado con motivo.
+- Sonidos de una `.X7L` que apuntan a otra ranura (p. ej. 8 de Bosendorfer, banco 2) y sonidos del
+  respaldo cuya ranura no viene en el respaldo no se pueden incluir: **+** desactivado con motivo.
 - **✕** quita un sonido. Nombre editable (es el nombre del archivo).
 - **Tamaño:** suma de waveforms únicas (una waveform compartida por dos sonidos cuenta una vez;
   dos archivos con el mismo contenido cuentan como uno). Sonidos solo de fábrica suman 0.
@@ -105,12 +109,13 @@ fase.
 
 ### 6.2 Constructor multi-origen (núcleo, sin interfaz)
 1. Junta las dependencias de cada sonido: waveforms del propio archivo (banco 1), de ranuras (banco
-   2–9, solo B: se resuelven a la `.X7L` identificada por `identificar_ranuras`), arpegios, motion
-   sequences y curvas de usuario.
+   2–9, solo B: se copian desde el mismo respaldo), arpegios, motion sequences y curvas de usuario.
 2. Asigna números nuevos 1…N sin choques; deduplica por (archivo de origen o contenido igual, nº).
 3. Convierte cada sonido al formato 4.0.5 si viene de uno anterior.
 4. Reescribe en cada sonido: lista del índice (cola EPFM) y, en la carga DPFM, número y banco de
-   cada elemento (banco → 1), y las referencias a arpegio/motion sequence/curva.
+   cada elemento (banco → 1). Arpegios, motion sequences y curvas de usuario no se renumeran: por
+   cada tipo se admite un solo origen en la librería y su bloque se copia entero; dos orígenes con
+   el mismo tipo bloquean la generación con un motivo que nombra ambos archivos.
 5. Copia las waveforms (EWFM/DWFM, EWIM/DWIM) y demás dependencias con sus números nuevos.
 6. Escribe a temporal, relee y verifica (§3), reemplaza.
 
