@@ -268,3 +268,18 @@ def test_sonidos_reales_del_respaldo_conservan_sus_arpegios(tmp_path):
     for (i, ids_viejos), refs in zip(elegidos, refs_de(destino, ubicar_arpegios)):
         assert all(b == 1 for b, _ in refs)                          # en una librería todo es propio
         assert [nuevos[(b << 16) | n] for b, n in refs] == [origen_arps[x] for x in ids_viejos]
+
+
+def test_desde_un_respaldo_sale_con_la_cabecera_de_una_libreria(tmp_path):
+    """El área de relleno de un respaldo trae la tabla de ranuras y los nombres de las librerías
+    cargadas; una librería lleva 0x50 bytes FF y un 00 (como todas las librerías reales)."""
+    r = escribir(tmp_path, "Backup.X7A", libreria_real(
+        [("SX Uno", [(1, 3)])], [(0x10003, "propia", 7)], grupo=0x3F2, version="4.0.5",
+        relleno=bytes([0, 2, 1, 2]) + b"MONTAGE_Expanded" + bytes(15000)))
+    destino = tmp_path / "sx.X7L"
+    construir_mezcla([Seleccion(r, 0)], destino)
+    datos = destino.read_bytes()
+    cat = struct.unpack_from(">I", datos, 0x20)[0]
+    assert struct.unpack_from(">I", datos, 0x30)[0] == 0x51
+    assert datos[0x40 + cat:0x40 + cat + 0x51] == b"\xff" * 0x50 + b"\x00"
+    assert b"MONTAGE_Expanded" not in datos

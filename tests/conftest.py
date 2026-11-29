@@ -107,7 +107,7 @@ def carga_perf(refs, version="4.0.3", n=8, base=None, tam=None, partes=1, arps=(
     return bytes(carga)
 
 
-def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=(), etiqueta=""):
+def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=(), etiqueta="", relleno=None):
     """Como libreria(), pero con cargas DPFM de verdad.
     perfs: [(nombre, [(banco, nº)…])] o [(nombre, refs, {arps=…, curvas=…})] — cola y elementos
     iguales (los de banco 0 solo en la carga).
@@ -141,7 +141,9 @@ def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=(), etiqueta=
     par("SYS", [(0, "0:sys", "sys", b"", b"sys")])
     if wfs:
         par("WIM", [(i, f"256:{n}", "", b"", n.encode()[:1] * t) for i, n, t in wfs])
-    return armar_ysfc(bloques + datos, version=version)
+    if relleno is None:
+        return armar_ysfc(bloques + datos, version=version)
+    return armar_ysfc(bloques + datos, version=version, relleno=relleno)
 
 
 def libreria(perfs, wfs=((0x10001, "a.wav", 10),), grupo=0x3F1, version="4.0.2"):

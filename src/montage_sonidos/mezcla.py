@@ -295,7 +295,7 @@ def construir_mezcla(selecciones: list[Seleccion], destino: Path,
     try:
         if temporal.exists():
             os.remove(temporal)
-        _escribir(temporal, primero.archivo.cabecera, lista)
+        _escribir(temporal, _cabecera_de_libreria(primero.archivo.cabecera), lista)
         _verificar(temporal, plan)
         os.replace(temporal, destino)
     finally:
@@ -304,6 +304,17 @@ def construir_mezcla(selecciones: list[Seleccion], destino: Path,
     return InformeConstruccion([s.entrada.nombre.strip() for s in plan.sonidos],
                                [w.nombre for _, w, _ in plan.copias],
                                sum(w.tam_muestras for _, w, _ in plan.copias), avisos)
+
+
+RELLENO_LIBRERIA = b"\xff" * 0x50 + b"\x00"   # el de todas las librerías reales
+
+
+def _cabecera_de_libreria(cabecera: bytes) -> bytes:
+    """Los 64 bytes iniciales del origen con el relleno de una librería. El de un respaldo trae la
+    tabla de ranuras y los nombres de las librerías cargadas, que no corresponden a una librería."""
+    inicio = bytearray(cabecera[:0x40])
+    inicio[0x20:0x24] = bytes(4)                 # sin catálogo: _escribir lo arma
+    return bytes(inicio) + RELLENO_LIBRERIA
 
 
 def _verificar(ruta: Path, plan: _Plan) -> None:
