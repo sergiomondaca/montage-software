@@ -23,7 +23,7 @@ from .waveforms import Waveform, waveforms
 from .ysfc import ArchivoYSFC, ErrorFormato, abrir_indices, abrir_ysfc, leer_ysfc
 
 # Bloques que la librería puede llevar enteros, de un solo origen (no se renumeran).
-DE_UN_ORIGEN = {"ARP": "arpegios", "MSQ": "motion sequences", "CRV": "curvas"}
+DE_UN_ORIGEN = {"ARP": "los arpegios", "MSQ": "las motion sequences", "CRV": "las curvas"}
 # Se omiten: apuntan a números de Performance que cambian, o no son parte de una librería.
 OMITIR = {"LST": "Live Sets", "FVT": "favoritos", "SNG": "songs", "BLK": "bloques",
           "PAT": "patterns", "PCH": "cadenas de patterns"}
@@ -108,8 +108,8 @@ def _planificar(selecciones: list[Seleccion]) -> _Plan:
                 con.setdefault(o.huella, o)
         if len(con) > 1:
             nombres = ", ".join(sorted(o.ruta.name for o in con.values()))
-            plan.motivos.append(f"Los {nombre} de usuario vendrían de más de un archivo ({nombres}); "
-                                "por ahora solo pueden venir de uno.")
+            plan.motivos.append(f"{nombre.capitalize()} de usuario vendrían de más de un archivo "
+                                f"({nombres}); por ahora solo pueden venir de uno.")
         elif con:
             plan.enteros[tipo] = next(iter(con.values()))
 
@@ -208,7 +208,7 @@ def construir_mezcla(selecciones: list[Seleccion], destino: Path,
     for tipo, o in plan.enteros.items():
         bloques[tipo] = ([bytes(next(b for b in o.archivo.bloques if b.id == "E" + tipo).datos)],
                          [bytes(next(b for b in o.archivo.bloques if b.id == "D" + tipo).datos)])
-        avisos.append(f"Se copiaron los {DE_UN_ORIGEN[tipo]} de usuario de {o.ruta.name}.")
+        avisos.append(f"Se copiaron {DE_UN_ORIGEN[tipo]} de usuario de {o.ruta.name}.")
     primero = plan.sonidos[0][0]
     if next((b for b in primero.archivo.bloques if b.id == "ESYS"), None) is not None:
         bloques["SYS"] = ([bytes(next(b for b in primero.archivo.bloques if b.id == "ESYS").datos)],
