@@ -1,4 +1,4 @@
-"""Línea de comandos: montage-sonidos inspeccionar | inventario | construir."""
+"""Línea de comandos: montage-sonidos inspeccionar | inventario | construir | indexar | ventana."""
 from __future__ import annotations
 
 import argparse
@@ -105,6 +105,29 @@ def _construir(args) -> int:
     return 0
 
 
+def _indexar(args) -> int:
+    from .config import cargar_config
+    from .consultas import Catalogo
+    cat = Catalogo(cargar_config())
+    p = cat.preparar_indexacion()
+    print(f"{p['archivos']} archivos, {p['mb_total']:,.0f} MB ({p['mb_nube']:,.0f} MB solo en la nube; "
+          "leerlos los descargará).")
+    if not args.si and input("¿Continuar? (s/n) ").strip().lower() != "s":
+        print("Cancelado.")
+        return 1
+    r = cat.indexar()
+    print(", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in r.items()))
+    print(f"Índice: {cat.config.ruta_indice}")
+    return 0
+
+
+def _ventana(args) -> int:
+    from .config import cargar_config
+    from .ventana import abrir_ventana
+    abrir_ventana(cargar_config())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="montage-sonidos", description="Herramientas para archivos del MONTAGE")
     sub = p.add_subparsers(dest="orden", required=True)
@@ -121,8 +144,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--perf", required=True, help="índices de Performances separados por comas, p. ej. 0,3,7")
     c.add_argument("--salida", required=True)
     c.add_argument("--sobrescribir", action="store_true")
+    x = sub.add_parser("indexar", help="actualiza el índice del catálogo con las carpetas de la configuración")
+    x.add_argument("--si", action="store_true", help="no pedir confirmación")
+    sub.add_parser("ventana", help="abre la ventana del catálogo")
     args = p.parse_args(argv)
-    ordenes = {"inspeccionar": _inspeccionar, "inventario": _inventario, "construir": _construir}
+    ordenes = {"inspeccionar": _inspeccionar, "inventario": _inventario, "construir": _construir,
+               "indexar": _indexar, "ventana": _ventana}
     try:
         return ordenes[args.orden](args)
     except FileExistsError as e:
