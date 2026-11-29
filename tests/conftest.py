@@ -60,6 +60,48 @@ def _cola(*refs):
     return b"".join(struct.pack(">HH", b, n) for b, n in refs)
 
 
+def carga_perf(refs, version="4.0.3"):
+    """Carga DPFM de 1 parte con los elementos dados [(banco, nº)…]: número en +0x10 del elemento y
+    banco antes (−0x8F hasta 4.0.4, −0x92 en 4.0.5)."""
+    nuevo = version >= "4.0.5"
+    tam, base, paso, atras = (6746, 0x70F, 0x99, 0x92) if nuevo else (6634, 0x6B4, 0x96, 0x8F)
+    carga = bytearray(tam)
+    for k, (banco, n) in enumerate(refs):
+        o = base + k * paso + 0x10
+        struct.pack_into("<H", carga, o, n)
+        carga[o - atras] = banco
+    return bytes(carga)
+
+
+def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=()):
+    """Como libreria(), pero con cargas DPFM de verdad.
+    perfs: [(nombre, [(banco, nº)…])] — cola y elementos iguales (los de banco 0 solo en la carga).
+    wfs: [(id, nombre, tamaño de muestras)]. extras: [(tipo, n_entradas)], p. ej. [("ARP", 2)]."""
+    flags = b"\x00\x00\x00\x02\x00\x02" + (b"\x00" * 4 if version >= "4.0.4" else b"")
+    bloques, datos = [], []
+
+    def par(tipo, filas):
+        """filas: [(id, nombre_largo, nombre, cola, carga)] -> bloques E/D con offsets correctos."""
+        regs_e, regs_d, off = [], [], 12
+        for id_, largo, corto, cola, carga in filas:
+            regs_e.append(registro_entr(len(carga), off, id_, largo, corto, flags=flags, cola=cola))
+            regs_d.append(registro_data(carga))
+            off += 8 + len(carga)
+        bloques.append(("E" + tipo, bloque_registros("E" + tipo, regs_e)))
+        datos.append(("D" + tipo, bloque_registros("D" + tipo, regs_d)))
+
+    par("PFM", [((grupo << 12) + i, f"1:{n}", n, _cola(*[x for x in r if x[0]]), carga_perf(r, version))
+                for i, (n, r) in enumerate(perfs)])
+    if wfs:
+        par("WFM", [(i, f"256:{n}", "", b"", n.encode()[:4].ljust(4, b"_")) for i, n, _ in wfs])
+    for tipo, cuantos in extras:
+        par(tipo, [(k, f"1:{tipo}{k}", f"{tipo}{k}", b"", b"ar") for k in range(cuantos)])
+    par("SYS", [(0, "0:sys", "sys", b"", b"sys")])
+    if wfs:
+        par("WIM", [(i, f"256:{n}", "", b"", n.encode()[:1] * t) for i, n, t in wfs])
+    return armar_ysfc(bloques + datos, version=version)
+
+
 def libreria(perfs, wfs=((0x10001, "a.wav", 10),), grupo=0x3F1, version="4.0.2"):
     """perfs: lista de (nombre, [(banco, nº)…]); wfs: (id, nombre, tamaño de muestras)."""
     ep = [registro_entr(3, 0x0c, (grupo << 12) + i, f"1:{n}", n, cola=_cola(*r)) for i, (n, r) in enumerate(perfs)]
