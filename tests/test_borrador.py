@@ -1,0 +1,111 @@
+import json
+
+import pytest
+
+from conftest import libreria_real
+from montage_sonidos.borrador import Borrador, ItemBorrador, cargar_borrador, guardar_borrador, nombre_de_archivo
+from montage_sonidos.config import Config
+from montage_sonidos.consultas import Catalogo
+
+MB = 2**20
+
+
+@pytest.fixture
+def cat(tmp_path):
+    col, salida = tmp_path / "col", tmp_path / "salida"
+    col.mkdir()
+    salida.mkdir()
+    lib = libreria_real([("Uno", [(1, 1)]), ("Dos", [(1, 1)]), ("Tres", [(1, 2)])],
+                        [(0x10001, "comun", 2 * MB), (0x10002, "otra", MB)])
+    (col / "lib1.X7L").write_bytes(lib)
+    (col / "lib1.X7U").write_bytes(lib)
+    (col / "resp.X7A").write_bytes(libreria_real(
+        [("SX Roto", [(9, 1)])], [(0x30001, "deRanura", 3 * MB)], grupo=0x3F2, version="4.0.5"))
+    c = Catalogo(Config(carpetas=[str(col), str(salida)], ruta_indice=str(tmp_path / "datos" / "i.sqlite")))
+    c.indexar()
+    return c
+
+
+def _id(cat, nombre, archivo):
+    return next(s["id"] for s in cat.catalogo(nombre)["sonidos"] if s["nombre"] == nombre and s["archivo"] == archivo)
+
+
+def test_borrador_sobrevive_ida_y_vuelta(tmp_path):
+    ruta = tmp_path / "b.json"
+    b = Borrador("Para el show", [ItemBorrador("C:/x/a.X7L", 3, "Piano")])
+    guardar_borrador(b, ruta)
+    assert cargar_borrador(ruta) == b
+
+
+def test_borrador_corrupto_es_vacio(tmp_path):
+    ruta = tmp_path / "b.json"
+    ruta.write_text("{no es json", encoding="utf-8")
+    assert cargar_borrador(ruta) == Borrador()
+    assert cargar_borrador(tmp_path / "no_existe.json") == Borrador()
+
+
+def test_tamano_cuenta_waveform_compartida_una_vez(cat):
+    cat.agregar_al_borrador(_id(cat, "Uno", "lib1.X7L"))
+    r = cat.agregar_al_borrador(_id(cat, "Dos", "lib1.X7U"))       # copia idéntica: misma waveform
+    assert [s["nombre"] for s in r["sonidos"]] == ["Uno", "Dos"]
+    assert r["n_waveforms"] == 1 and r["mb"] == 2.0
+    assert r["puede_generar"] is True and r["motivos"] == []
+
+
+def test_libre_hoy_resta_ranuras_del_respaldo(cat):
+    r = cat.borrador()
+    assert r["capacidad_mb"] == 1750 and r["libre_hoy_mb"] == 1750 - 3.0
+    assert r["sonidos"] == [] and r["puede_generar"] is False
+
+
+def test_no_agrega_incompleto_y_dice_por_que(cat):
+    pid = _id(cat, "SX Roto", "resp.X7A")
+    r = cat.agregar_al_borrador(pid)
+    assert "error" in r and "ranura 8" in r["error"]
+    assert cat.borrador()["sonidos"] == []
+    fila = next(s for s in cat.catalogo("SX Roto")["sonidos"])
+    assert fila["incluible"] is False and "ranura 8" in fila["motivo"]
+    assert next(s for s in cat.catalogo("Uno")["sonidos"])["incluible"] is True
+    mio = cat.mis_sonidos()["temas"][0]["sonidos"][0]
+    assert mio["incluible"] is False and "ranura 8" in mio["motivo"]
+
+
+def test_item_que_desaparece_tras_reindexar(cat, tmp_path):
+    cat.agregar_al_borrador(_id(cat, "Tres", "lib1.X7L"))
+    (tmp_path / "col" / "lib1.X7L").unlink()
+    cat.indexar()
+    r = cat.borrador()
+    assert r["sonidos"][0]["existe"] is False
+    assert any("Tres" in m for m in r["motivos"]) and r["puede_generar"] is False
+    assert cat.quitar_del_borrador(0)["sonidos"] == []
+
+
+def test_generar_pide_confirmacion_si_existe(cat, tmp_path):
+    cat.renombrar_borrador("Prueba")
+    cat.agregar_al_borrador(_id(cat, "Uno", "lib1.X7L"))
+    r = cat.generar_borrador()
+    destino = tmp_path / "salida" / "Prueba.X7L"
+    assert r["ruta"] == str(destino) and destino.exists()
+    assert r["informe"]["performances"] == ["Uno"] and r["informe"]["mb"] == 2.0
+    previo = destino.read_bytes()
+    assert cat.generar_borrador() == {"existe": True, "ruta": str(destino)}
+    assert destino.read_bytes() == previo
+    assert "informe" in cat.generar_borrador(sobrescribir=True)
+
+
+def test_nombre_con_caracteres_invalidos_se_sanea(cat, tmp_path):
+    assert nombre_de_archivo('Mi: lib/2?') == "Mi lib2"
+    assert nombre_de_archivo('  ...  ') == "Mi librería"
+    assert nombre_de_archivo("CON") == "CON_"
+    cat.renombrar_borrador('Show <Viernes>')
+    cat.agregar_al_borrador(_id(cat, "Uno", "lib1.X7L"))
+    r = cat.generar_borrador()
+    assert r["ruta"] == str(tmp_path / "salida" / "Show Viernes.X7L")
+    assert cat.borrador()["nombre"] == "Show <Viernes>"
+
+
+def test_borrador_se_guarda_junto_al_indice(cat, tmp_path):
+    cat.agregar_al_borrador(_id(cat, "Uno", "lib1.X7L"))
+    datos = json.loads((tmp_path / "datos" / "borrador.json").read_text(encoding="utf-8"))
+    assert datos["items"][0]["nombre"] == "Uno"
+    json.dumps(cat.borrador())

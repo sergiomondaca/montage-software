@@ -4,9 +4,11 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 
+from .borrador import CAPACIDAD, ItemBorrador, cargar_borrador, guardar_borrador, nombre_de_archivo
 from .config import Config
 from .indice import abrir_indice, indexar, mb_a_descargar
 from .inventario import buscar
+from .mezcla import ErrorMezcla, Seleccion, construir_mezcla, revisar
 from .organizacion import es_mio, tema, variante
 from .ranuras import candidatos, identificar_ranuras
 
@@ -16,6 +18,10 @@ MB = 2**20
 
 def _like(busqueda: str) -> str:
     return f"%{busqueda.strip()}%"
+
+
+def _donde(banco: int, numero: int) -> str:
+    return f"nº {numero} del propio archivo" if banco == 1 else f"de la ranura {banco - 1}, nº {numero}"
 
 
 class Catalogo:
@@ -49,6 +55,14 @@ class Catalogo:
                              "ORDER BY creado DESC LIMIT 1").fetchone()
         return f["id"] if f else None
 
+    def _motivo(self, performance_id: int, incompleto: bool) -> str | None:
+        """Por qué un sonido no se puede llevar a una librería, sin abrir archivos (solo el índice)."""
+        if not incompleto:
+            return None
+        faltan = self.con.execute("SELECT banco, numero FROM usos WHERE performance_id=? AND resuelta=0 "
+                                  "ORDER BY banco, numero", (performance_id,)).fetchall()
+        return "Le falta la waveform " + ", ".join(_donde(f["banco"], f["numero"]) for f in faltan) + "."
+
     # --- vistas ---------------------------------------------------------------------------
     def mis_sonidos(self, busqueda: str = "") -> dict:
         prefijo = self.config.prefijo_mis_sonidos
@@ -64,9 +78,12 @@ class Catalogo:
         for f in filas:
             if es_mio(f["nombre"], prefijo):
                 por_nombre = temas.setdefault(tema(f["nombre"], prefijo), {})
-                por_nombre.setdefault(f["nombre"], {
-                    "id": f["id"], "nombre": f["nombre"], "variante": variante(f["nombre"], prefijo),
-                    "incompleto": bool(f["incompleto"]), "archivo": f["archivo"]})
+                if f["nombre"] not in por_nombre:
+                    motivo = self._motivo(f["id"], bool(f["incompleto"]))
+                    por_nombre[f["nombre"]] = {
+                        "id": f["id"], "nombre": f["nombre"], "variante": variante(f["nombre"], prefijo),
+                        "incompleto": bool(f["incompleto"]), "archivo": f["archivo"],
+                        "incluible": motivo is None, "motivo": motivo}
             elif f["grupo"] == GRUPO_USER and respaldo is not None and f["archivo_id"] == respaldo:
                 otros.add(f["nombre"])
         return {"temas": [{"tema": t, "sonidos": sorted(s.values(), key=lambda x: (x["variante"], x["nombre"]))}
@@ -86,10 +103,13 @@ class Catalogo:
             f" AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=p.id) AS bytes "
             f"FROM performances p JOIN archivos a ON a.id=p.archivo_id WHERE {donde} "
             f"ORDER BY p.nombre COLLATE NOCASE LIMIT ?", params + [limite]).fetchall()
-        return {"total": total, "sonidos": [
-            {"id": f["id"], "nombre": f["nombre"], "archivo": f["archivo"], "categoria": f["categoria"],
-             "n_waveforms": f["n_wf"], "mb": round(f["bytes"] / MB, 1), "incompleto": bool(f["incompleto"])}
-            for f in filas]}
+        sonidos = []
+        for f in filas:
+            motivo = self._motivo(f["id"], bool(f["incompleto"]))
+            sonidos.append({"id": f["id"], "nombre": f["nombre"], "archivo": f["archivo"], "categoria": f["categoria"],
+                            "n_waveforms": f["n_wf"], "mb": round(f["bytes"] / MB, 1),
+                            "incompleto": bool(f["incompleto"]), "incluible": motivo is None, "motivo": motivo})
+        return {"total": total, "sonidos": sonidos}
 
     def detalle(self, performance_id: int) -> dict:
         p = self.con.execute(
@@ -138,3 +158,88 @@ class Catalogo:
             "duplicados": sorted(sorted(g, key=str.lower) for g in por_huella.values() if len(g) > 1),
             "ranuras": ranuras,
         }
+
+    # --- borrador de librería -------------------------------------------------------------
+    def _ruta_borrador(self) -> Path:
+        return Path(self.config.ruta_indice).parent / "borrador.json"
+
+    def _destino(self, nombre: str) -> Path:
+        return Path(self.config.carpetas[-1]) / f"{nombre_de_archivo(nombre)}.X7L"
+
+    def _en_indice(self, item: ItemBorrador):
+        return self.con.execute(
+            "SELECT p.id, p.archivo_id, a.huella FROM performances p JOIN archivos a ON a.id=p.archivo_id "
+            "WHERE a.ruta=? AND p.indice=? AND p.nombre=?", (item.ruta, item.indice, item.nombre)).fetchone()
+
+    def borrador(self) -> dict:
+        b = cargar_borrador(self._ruta_borrador())
+        sonidos, motivos, selecciones, tamanos = [], [], [], {}
+        for pos, item in enumerate(b.items):
+            f = self._en_indice(item)
+            archivo = Path(item.ruta).name
+            sonidos.append({"posicion": pos, "nombre": item.nombre, "archivo": archivo, "existe": f is not None})
+            if f is None:
+                motivos.append(f"«{item.nombre}» ya no está en {archivo} (¿se movió o se borró el archivo?).")
+                continue
+            selecciones.append(Seleccion(Path(item.ruta), item.indice))
+            for w in self.con.execute(
+                    "SELECT u.banco, u.numero, w.tam FROM usos u JOIN waveforms w ON w.archivo_id=? "
+                    "AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=?", (f["archivo_id"], f["id"])):
+                tamanos[(f["huella"], w["banco"], w["numero"])] = w["tam"]   # la misma waveform cuenta una vez
+        if selecciones:
+            try:
+                motivos += revisar(selecciones)
+            except Exception as e:  # un archivo ilegible no debe romper la ventana
+                motivos.append(f"No se pudo revisar la selección: {e}")
+        respaldo = self._ultimo_respaldo()
+        libre = None
+        if respaldo is not None:
+            usado = self.con.execute("SELECT COALESCE(SUM(tam),0) FROM waveforms WHERE archivo_id=? "
+                                     "AND banco BETWEEN 2 AND 9", (respaldo,)).fetchone()[0]
+            libre = round((CAPACIDAD - usado) / MB, 1)
+        return {"nombre": b.nombre, "sonidos": sonidos, "n_waveforms": len(tamanos),
+                "mb": round(sum(tamanos.values()) / MB, 1), "capacidad_mb": round(CAPACIDAD / MB),
+                "libre_hoy_mb": libre, "motivos": motivos, "puede_generar": bool(sonidos) and not motivos}
+
+    def agregar_al_borrador(self, performance_id: int) -> dict:
+        f = self.con.execute("SELECT p.indice, p.nombre, a.ruta FROM performances p JOIN archivos a "
+                             "ON a.id=p.archivo_id WHERE p.id=?", (performance_id,)).fetchone()
+        if f is None:
+            return {"error": f"no existe el sonido {performance_id}"}
+        motivos = revisar([Seleccion(Path(f["ruta"]), f["indice"])])
+        if motivos:
+            return {"error": " ".join(motivos)}
+        b = cargar_borrador(self._ruta_borrador())
+        b.items.append(ItemBorrador(f["ruta"], f["indice"], f["nombre"]))
+        guardar_borrador(b, self._ruta_borrador())
+        return self.borrador()
+
+    def quitar_del_borrador(self, posicion: int) -> dict:
+        b = cargar_borrador(self._ruta_borrador())
+        if 0 <= posicion < len(b.items):
+            del b.items[posicion]
+            guardar_borrador(b, self._ruta_borrador())
+        return self.borrador()
+
+    def renombrar_borrador(self, nombre: str) -> dict:
+        b = cargar_borrador(self._ruta_borrador())
+        b.nombre = nombre.strip() or b.nombre
+        guardar_borrador(b, self._ruta_borrador())
+        return self.borrador()
+
+    def generar_borrador(self, sobrescribir: bool = False) -> dict:
+        estado = self.borrador()
+        if not estado["puede_generar"]:
+            return {"error": " ".join(estado["motivos"]) or "La librería no tiene sonidos."}
+        b = cargar_borrador(self._ruta_borrador())
+        destino = self._destino(b.nombre)
+        if destino.exists() and not sobrescribir:
+            return {"existe": True, "ruta": str(destino)}
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            inf = construir_mezcla([Seleccion(Path(i.ruta), i.indice) for i in b.items], destino,
+                                   sobrescribir=sobrescribir)
+        except ErrorMezcla as e:
+            return {"error": str(e)}
+        return {"ruta": str(destino), "informe": {"performances": inf.performances, "waveforms": inf.waveforms,
+                                                  "mb": round(inf.tam_bytes / MB, 1), "avisos": inf.avisos}}
