@@ -194,3 +194,31 @@ def reescribir_curvas(carga: bytes, mapa: dict[tuple[int, int], tuple[int, int]]
             _nuevo_numero(banco, numero)
             nueva[r.offset + 3], nueva[r.offset + 5] = banco, numero
     return bytes(nueva)
+
+
+# --- Nombre del sonido --------------------------------------------------------------------------
+#
+# Bytes 4–23 de la carga (dentro de la primera sección común): hasta 20 caracteres ASCII; si es más
+# corto termina en un byte nulo (lo que sigue es basura que el teclado ignora). Verificado en las 7 716
+# Performances de la colección contra el nombre del índice. El índice (EPFM) lleva el mismo nombre.
+
+LARGO_NOMBRE = 20
+
+
+def validar_nombre(nombre: str) -> str:
+    """El nombre limpio, o ValueError con un mensaje para mostrar."""
+    limpio = nombre.strip()
+    if not limpio:
+        raise ValueError("El nombre no puede quedar vacío.")
+    if len(limpio) > LARGO_NOMBRE:
+        raise ValueError(f"El nombre puede tener hasta {LARGO_NOMBRE} caracteres.")
+    if any(not 0x20 <= ord(ch) <= 0x7E for ch in limpio):
+        raise ValueError("El nombre solo puede llevar letras sin tilde ni ñ, números, espacios y signos simples.")
+    return limpio
+
+
+def poner_nombre(carga: bytes, nombre: str) -> bytes:
+    nombre = validar_nombre(nombre)
+    if len(carga) < 4 + LARGO_NOMBRE:
+        raise NoSoportado("la carga de la Performance es más corta de lo esperado")
+    return carga[:4] + nombre.encode("ascii").ljust(LARGO_NOMBRE, b"\x00") + carga[4 + LARGO_NOMBRE:]

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .borrador import CAPACIDAD, ItemBorrador, cargar_borrador, guardar_borrador, nombre_de_archivo
 from .config import Config
+from .dpfm import validar_nombre
 from .indice import abrir_indice, indexar, mb_a_descargar
 from .inventario import buscar
 from .mezcla import ErrorMezcla, Seleccion, construir_mezcla, revisar
@@ -177,11 +178,13 @@ class Catalogo:
         for pos, item in enumerate(b.items):
             f = self._en_indice(item)
             archivo = Path(item.ruta).name
-            sonidos.append({"posicion": pos, "nombre": item.nombre, "archivo": archivo, "existe": f is not None})
+            sonidos.append({"posicion": pos, "nombre": item.nuevo_nombre or item.nombre,
+                            "original": item.nombre if item.nuevo_nombre else None,
+                            "archivo": archivo, "existe": f is not None})
             if f is None:
                 motivos.append(f"«{item.nombre}» ya no está en {archivo} (¿se movió o se borró el archivo?).")
                 continue
-            selecciones.append(Seleccion(Path(item.ruta), item.indice))
+            selecciones.append(Seleccion(Path(item.ruta), item.indice, item.nuevo_nombre))
             for w in self.con.execute(
                     "SELECT u.banco, u.numero, w.tam FROM usos u JOIN waveforms w ON w.archivo_id=? "
                     "AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=?", (f["archivo_id"], f["id"])):
@@ -227,6 +230,20 @@ class Catalogo:
         guardar_borrador(b, self._ruta_borrador())
         return self.borrador()
 
+    def renombrar_sonido(self, posicion: int, nombre: str) -> dict:
+        """Nombre que llevará el sonido en la librería generada; el original no se toca."""
+        b = cargar_borrador(self._ruta_borrador())
+        if not 0 <= posicion < len(b.items):
+            return {"error": f"no hay un sonido en la posición {posicion + 1}"}
+        try:
+            limpio = validar_nombre(nombre)
+        except ValueError as e:
+            return {"error": str(e)}
+        item = b.items[posicion]
+        item.nuevo_nombre = None if limpio == item.nombre.strip() else limpio
+        guardar_borrador(b, self._ruta_borrador())
+        return self.borrador()
+
     def generar_borrador(self, sobrescribir: bool = False) -> dict:
         estado = self.borrador()
         if not estado["puede_generar"]:
@@ -237,7 +254,7 @@ class Catalogo:
             return {"existe": True, "ruta": str(destino)}
         destino.parent.mkdir(parents=True, exist_ok=True)
         try:
-            inf = construir_mezcla([Seleccion(Path(i.ruta), i.indice) for i in b.items], destino,
+            inf = construir_mezcla([Seleccion(Path(i.ruta), i.indice, i.nuevo_nombre) for i in b.items], destino,
                                    sobrescribir=sobrescribir)
         except ErrorMezcla as e:
             return {"error": str(e)}

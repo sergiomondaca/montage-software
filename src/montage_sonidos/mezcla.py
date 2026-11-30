@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .constructor import InformeConstruccion, _par, _escribir
-from .dpfm import (NoSoportado, reescribir_arpegios, reescribir_curvas, reescribir_referencias,
-                   ubicar_arpegios, ubicar_curvas, ubicar_referencias)
+from .dpfm import (NoSoportado, poner_nombre, reescribir_arpegios, reescribir_curvas, reescribir_referencias,
+                   ubicar_arpegios, ubicar_curvas, ubicar_referencias, validar_nombre)
 from .entradas import Entrada, datos_de, entradas, registros_datos
 from .indice import _huella
 from .referencias import referencias_waveform
@@ -50,6 +50,7 @@ class ErrorMezcla(Exception):
 class Seleccion:
     ruta: Path
     indice: int
+    nombre: str | None = None          # nombre nuevo en la librería (el original no se toca)
 
 
 @dataclass
@@ -87,6 +88,11 @@ class _Sonido:
     entrada: Entrada
     mapa: dict                                          # waveforms (b,n)->(1,m)
     otros: dict = field(default_factory=dict)           # tipo -> {(b,n): (1,k)}
+    nombre: str | None = None                           # nombre nuevo, ya validado
+
+    @property
+    def nombre_final(self) -> str:
+        return self.nombre if self.nombre else self.entrada.nombre
 
 
 @dataclass
@@ -123,11 +129,19 @@ def _planificar(selecciones: list[Seleccion]) -> _Plan:
         if not 0 <= s.indice < len(o.perfs):
             plan.motivos.append(f"{o.ruta.name} no tiene el sonido nº {s.indice}.")
             continue
-        sonidos.append((o, o.perfs[s.indice]))
+        nombre = None
+        if s.nombre is not None:
+            try:
+                nombre = validar_nombre(s.nombre)
+            except ValueError as e:
+                plan.motivos.append(f"«{o.perfs[s.indice].nombre.strip()}» ({o.ruta.name}): el nombre nuevo "
+                                    f"no sirve. {e}")
+                continue
+        sonidos.append((o, o.perfs[s.indice], nombre))
 
-    versiones = sorted({o.version for o, _ in sonidos})
+    versiones = sorted({o.version for o, _, _ in sonidos})
     if len(versiones) > 1:
-        por_version = {v: sorted({o.ruta.name for o, _ in sonidos if o.version == v}) for v in versiones}
+        por_version = {v: sorted({o.ruta.name for o, _, _ in sonidos if o.version == v}) for v in versiones}
         detalle = "; ".join(f"{v}: {', '.join(n)}" for v, n in por_version.items())
         plan.motivos.append("Los sonidos vienen de archivos con formatos distintos "
                             f"({detalle}). Por ahora una librería solo junta sonidos del mismo formato.")
@@ -135,7 +149,7 @@ def _planificar(selecciones: list[Seleccion]) -> _Plan:
 
     for tipo, nombre in DE_UN_ORIGEN.items():
         con = {}
-        for o, _ in sonidos:
+        for o, _, _ in sonidos:
             if o.entradas_de(tipo):
                 con.setdefault(o.huella, o)
         if len(con) > 1:
@@ -149,7 +163,7 @@ def _planificar(selecciones: list[Seleccion]) -> _Plan:
     nuevo_de: dict[tuple[str, int, int], int] = {}
     usados: set[int] = set()
     otro_de: dict[str, dict[tuple[str, int, int], int]] = {t: {} for t in RENUMERADOS}
-    for o, e in sonidos:
+    for o, e, nombre in sonidos:
         quien = f"«{e.nombre.strip()}» ({o.ruta.name})"
         refs = referencias_waveform(e)
         faltan = [r for r in refs if (r.banco, r.numero) not in o.wfs
@@ -195,7 +209,7 @@ def _planificar(selecciones: list[Seleccion]) -> _Plan:
                 plan.motivos.append(f"{quien}: este tipo de sonido (varias partes o batería) aún no se "
                                     "puede mezclar con waveforms de otros archivos.")
                 continue
-        plan.sonidos.append(_Sonido(o, e, mapa, otros))
+        plan.sonidos.append(_Sonido(o, e, mapa, otros, nombre))
     for t, (_, plural, maximo) in RENUMERADOS.items():
         if len(plan.renumerados.get(t, [])) > maximo:
             plan.motivos.append(f"Los sonidos elegidos usan {len(plan.renumerados[t])} {plural} de usuario; "
@@ -259,7 +273,9 @@ def construir_mezcla(selecciones: list[Seleccion], destino: Path,
             if m:
                 carga = _reescribir(t, carga, m)
         cola = b"".join(struct.pack(">HH", *mapa[r]) for r in refs) + e.cola[4 * len(refs):]
-        perfs.append(dataclasses.replace(e, cola=cola))
+        if s.nombre:
+            carga = poner_nombre(carga, s.nombre)
+        perfs.append(dataclasses.replace(e, cola=cola, nombre=s.nombre_final))
         cargas_pfm.append(carga)
     ids_perf = [(grupo_libreria(plan.version) << 12) + k for k in range(len(perfs))]
 
@@ -304,7 +320,7 @@ def construir_mezcla(selecciones: list[Seleccion], destino: Path,
     finally:
         if temporal.exists():
             os.remove(temporal)
-    return InformeConstruccion([s.entrada.nombre.strip() for s in plan.sonidos],
+    return InformeConstruccion([s.nombre_final.strip() for s in plan.sonidos],
                                [w.nombre for _, w, _ in plan.copias],
                                sum(w.tam_muestras for _, w, _ in plan.copias), avisos)
 
@@ -325,7 +341,7 @@ def _verificar(ruta: Path, plan: _Plan) -> None:
     with open(ruta, "rb") as f:
         b = leer_ysfc(f.read(), str(ruta))
     nuevas = entradas(next(x for x in b.bloques if x.id == "EPFM"), b.version)
-    if [e.nombre for e in nuevas] != [s.entrada.nombre for s in plan.sonidos]:
+    if [e.nombre for e in nuevas] != [s.nombre_final for s in plan.sonidos]:
         raise ErrorMezcla("Verificación: los sonidos escritos no coinciden con los elegidos.")
     presentes = {(w.entrada.id >> 16, w.numero): w.tam_muestras for w in waveforms(b)}
     esperadas = {(1, n): w.tam_muestras for _, w, n in plan.copias}

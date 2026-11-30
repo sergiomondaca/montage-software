@@ -50,11 +50,43 @@ function pintarMia(b) {
     ? `Capacidad de librerías: ${mb(b.capacidad_mb)}`
     : `Libre hoy según tu respaldo: ${mb(b.libre_hoy_mb)} de ${mb(b.capacidad_mb)}`;
   $("#mia-sonidos").innerHTML = n ? b.sonidos.map((s) => `<li class="${s.existe ? "" : "perdido"}">
-      <span class="nombre">${esc(s.nombre)}<span class="meta">${esc(s.archivo)}</span></span>
+      <span class="nombre"><span class="editable" data-renombrar="${s.posicion}" data-valor="${esc(s.nombre)}"
+        title="Clic para cambiar el nombre en esta librería">${esc(s.nombre)}</span>
+        <span class="meta">${esc(s.archivo)}${s.original ? ` · antes: ${esc(s.original)}` : ""}</span></span>
       <button class="quitar" data-quitar="${s.posicion}" title="Quitar de la librería">✕</button></li>`).join("")
     : '<li class="vacio-mia">Agrega sonidos con el botón + de cada fila.</li>';
   $("#mia-motivos").innerHTML = b.motivos.map((m) => `<p class="aviso-mia">${esc(m)}</p>`).join("");
   $("#generar").disabled = !b.puede_generar;
+}
+
+function editarNombre(span) {
+  const pos = Number(span.dataset.renombrar);
+  const campo = document.createElement("input");
+  campo.type = "text";
+  campo.maxLength = 20;                // el MONTAGE admite hasta 20 caracteres
+  campo.className = "nombre-sonido";
+  campo.value = span.dataset.valor;
+  span.replaceWith(campo);
+  campo.focus();
+  campo.select();
+  let listo = false;
+  const terminar = async (guardar) => {
+    if (listo) return;
+    listo = true;
+    if (guardar && campo.value.trim() !== span.dataset.valor) {
+      try {
+        pintarMia(await llamar("renombrar_sonido", pos, campo.value));
+        estado("Nombre cambiado: se aplicará al generar la librería.");
+        return;
+      } catch (e) { /* el motivo ya está en la barra de estado */ }
+    }
+    await refrescarMia();
+  };
+  campo.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") terminar(true);
+    else if (ev.key === "Escape") terminar(false);
+  });
+  campo.addEventListener("blur", () => terminar(true));
 }
 
 async function refrescarMia() {
@@ -215,7 +247,9 @@ function iniciar() {
   });
   $("#mia-sonidos").addEventListener("click", (ev) => {
     const q = ev.target.closest("[data-quitar]");
-    if (q) llamar("quitar_del_borrador", Number(q.dataset.quitar)).then(pintarMia).catch(() => {});
+    if (q) { llamar("quitar_del_borrador", Number(q.dataset.quitar)).then(pintarMia).catch(() => {}); return; }
+    const r = ev.target.closest("[data-renombrar]");
+    if (r) editarNombre(r);
   });
   $("#mia-nombre").addEventListener("change", (ev) => {
     llamar("renombrar_borrador", ev.target.value).then(pintarMia).catch(() => {});

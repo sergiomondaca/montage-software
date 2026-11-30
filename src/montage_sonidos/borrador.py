@@ -21,7 +21,8 @@ _RESERVADOS = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *
 class ItemBorrador:
     ruta: str
     indice: int
-    nombre: str
+    nombre: str                         # el original: con él se reencuentra el sonido en el índice
+    nuevo_nombre: str | None = None     # el que llevará en la librería generada
 
 
 @dataclass
@@ -35,7 +36,9 @@ def cargar_borrador(ruta: Path) -> Borrador:
     try:
         datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
         return Borrador(str(datos.get("nombre") or NOMBRE_POR_DEFECTO),
-                        [ItemBorrador(str(i["ruta"]), int(i["indice"]), str(i["nombre"])) for i in datos["items"]])
+                        [ItemBorrador(str(i["ruta"]), int(i["indice"]), str(i["nombre"]),
+                                      str(i["nuevo_nombre"]) if i.get("nuevo_nombre") else None)
+                         for i in datos["items"]])
     except (OSError, ValueError, KeyError, TypeError):
         return Borrador()
 

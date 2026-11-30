@@ -54,6 +54,9 @@ class Api:
     def renombrar_borrador(self, nombre):
         return self._seguro(lambda: self._c.renombrar_borrador(str(nombre or "")))
 
+    def renombrar_sonido(self, posicion, nombre):
+        return self._seguro(lambda: self._c.renombrar_sonido(int(posicion), str(nombre or "")))
+
     def generar_borrador(self, sobrescribir=False):
         return self._seguro(lambda: self._c.generar_borrador(bool(sobrescribir)))
 

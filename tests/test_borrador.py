@@ -109,3 +109,24 @@ def test_borrador_se_guarda_junto_al_indice(cat, tmp_path):
     datos = json.loads((tmp_path / "datos" / "borrador.json").read_text(encoding="utf-8"))
     assert datos["items"][0]["nombre"] == "Uno"
     json.dumps(cat.borrador())
+
+
+def test_renombrar_sonido_del_borrador(cat, tmp_path):
+    cat.agregar_al_borrador(_id(cat, "Uno", "lib1.X7L"))
+    r = cat.renombrar_sonido(0, "  Mi Piano ")
+    assert r["sonidos"][0]["nombre"] == "Mi Piano" and r["sonidos"][0]["original"] == "Uno"
+    assert cat.renombrar_sonido(0, "Demasiado largo para el MONTAGE") == {
+        "error": "El nombre puede tener hasta 20 caracteres."}
+    assert cat.borrador()["sonidos"][0]["nombre"] == "Mi Piano"
+    g = cat.generar_borrador()
+    assert g["informe"]["performances"] == ["Mi Piano"]
+    r = cat.renombrar_sonido(0, "Uno")                       # volver al original lo deja sin cambio
+    assert r["sonidos"][0]["original"] is None
+    cat.indexar()
+    assert cat.borrador()["sonidos"][0]["existe"] is True     # el borrador sigue encontrando el original
+
+
+def test_borrador_viejo_sin_nombres_nuevos(tmp_path):
+    ruta = tmp_path / "b.json"
+    ruta.write_text('{"nombre": "X", "items": [{"ruta": "a.X7L", "indice": 1, "nombre": "Uno"}]}', encoding="utf-8")
+    assert cargar_borrador(ruta).items[0].nuevo_nombre is None

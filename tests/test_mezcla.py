@@ -299,3 +299,22 @@ def test_grupo_de_las_performances_segun_la_version(tmp_path, version, grupo):
     destino = tmp_path / "mia.X7L"
     construir_mezcla([Seleccion(a, 0), Seleccion(a, 1)], destino)
     assert ids_perf(destino) == [(grupo << 12), (grupo << 12) + 1]
+
+
+def test_renombrar_al_mezclar(tmp_path, dos_libs):
+    a, b = dos_libs
+    original = a.read_bytes()
+    destino = tmp_path / "mia.X7L"
+    inf = construir_mezcla([Seleccion(a, 0, nombre="Mi Piano"), Seleccion(b, 0)], destino)
+    assert inf.performances == ["Mi Piano", "Bajo B"]
+    l = leer_ysfc(destino.read_bytes())
+    es = entradas(next(x for x in l.bloques if x.id == "EPFM"), l.version)
+    assert [e.nombre for e in es] == ["Mi Piano", "Bajo B"]
+    assert bytes(datos_de(l, "PFM", es[0]))[4:24] == b"Mi Piano" + bytes(12)
+    assert a.read_bytes() == original
+
+
+def test_nombre_invalido_al_mezclar_es_motivo(tmp_path, dos_libs):
+    a, _ = dos_libs
+    m = revisar([Seleccion(a, 0, nombre="Más de veinte caracteres")])
+    assert len(m) == 1 and "Piano A" in m[0] and "nombre" in m[0]

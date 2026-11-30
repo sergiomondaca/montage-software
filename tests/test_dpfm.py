@@ -168,3 +168,27 @@ def test_arpegios_y_curvas_en_la_coleccion():
                 if (r.banco, r.numero) not in ids[p].get(tipo, set()):
                     fuera.append((p.name, tipo, e.nombre.strip(), r.banco, r.numero))
     assert all(nombre.upper().endswith(".X7A") for nombre, *_ in fuera), fuera
+
+
+# --- Nombre del sonido (bytes 4–23 de la carga) ---
+
+def test_poner_nombre():
+    from montage_sonidos.dpfm import poner_nombre
+    carga = bytearray(carga_perf([], "4.0.5"))
+    carga[4:24] = b"SX Sirius\x00\x00\x008\xc2*\x00\x00 \xbd\xb6"
+    nueva = poner_nombre(bytes(carga), "SX Sirius 5P")
+    assert nueva[4:24] == b"SX Sirius 5P" + bytes(8)
+    assert len(nueva) == len(carga) and nueva[24:] == bytes(carga[24:]) and nueva[:4] == bytes(carga[:4])
+    assert poner_nombre(bytes(carga), "A" * 20)[4:24] == b"A" * 20
+
+
+@pytest.mark.parametrize("malo", ["", "   ", "A" * 21, "Canción", "Tab\tx"])
+def test_nombre_invalido(malo):
+    from montage_sonidos.dpfm import validar_nombre
+    with pytest.raises(ValueError):
+        validar_nombre(malo)
+
+
+def test_nombre_valido_se_limpia():
+    from montage_sonidos.dpfm import validar_nombre
+    assert validar_nombre("  SX Sirius 5P  ") == "SX Sirius 5P"
