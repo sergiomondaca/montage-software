@@ -44,3 +44,19 @@ def test_cli_indexar(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("MONTAGE_SONIDOS_CONFIG", str(cfg))
     assert main(["indexar", "--si"]) == 0
     assert "nuevos: 1" in capsys.readouterr().out
+
+class _CatalogoQueSiempreFalla:
+    def __getattr__(self, nombre):
+        def falla(*args, **kwargs):
+            raise RuntimeError(f"falló {nombre}")
+        return falla
+
+
+def test_api_borrador_nunca_lanza():
+    api = Api(_CatalogoQueSiempreFalla())
+    for llamada in (lambda: api.borrador(), lambda: api.agregar_al_borrador(3), lambda: api.quitar_del_borrador(0),
+                    lambda: api.renombrar_borrador("x"), lambda: api.generar_borrador(),
+                    lambda: api.generar_borrador(True)):
+        r = llamada()
+        assert set(r) == {"error"} and r["error"].startswith("falló ")
+

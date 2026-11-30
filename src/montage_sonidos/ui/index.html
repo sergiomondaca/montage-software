@@ -23,6 +23,15 @@
     <section id="detalle" aria-label="Detalle">
       <p class="vacio">Elige un sonido para ver sus waveforms.</p>
     </section>
+    <aside id="mia" aria-label="Mi librería">
+      <input id="mia-nombre" type="text" maxlength="60" aria-label="Nombre de la librería" autocomplete="off">
+      <div id="mia-resumen" class="resumen"></div>
+      <div class="barra" aria-hidden="true"><div id="mia-barra"></div></div>
+      <div id="mia-libre" class="nota-chica"></div>
+      <ol id="mia-sonidos"></ol>
+      <div id="mia-motivos"></div>
+      <button id="generar" disabled>Generar librería</button>
+    </aside>
   </main>
 
   <footer id="estado"></footer>

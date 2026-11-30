@@ -29,8 +29,69 @@ async function llamar(metodo, ...args) {
 
 function filaSonido(s, meta) {
   const aviso = s.incompleto ? ' <span class="aviso" title="Le faltan waveforms">⚠</span>' : "";
+  const mas = s.incluible === false
+    ? `<button class="mas" disabled title="${esc(s.motivo)}">+</button>`
+    : `<button class="mas" data-agregar="${s.id}" title="Agregar a Mi librería">+</button>`;
   return `<div class="fila${seleccion === s.id ? " sel" : ""}" data-id="${s.id}">
-    <span class="nombre">${esc(s.nombre)}${aviso}</span><span class="meta">${meta}</span></div>`;
+    <span class="nombre">${esc(s.nombre)}${aviso}</span><span class="meta">${meta}</span>${mas}</div>`;
+}
+
+// --- Mi librería -------------------------------------------------------------------------
+function pintarMia(b) {
+  const nombre = $("#mia-nombre");
+  if (document.activeElement !== nombre) nombre.value = b.nombre;
+  const n = b.sonidos.length;
+  $("#mia-resumen").textContent =
+    `${n} ${n === 1 ? "sonido" : "sonidos"} · ${b.n_waveforms} waveforms · ${mb(b.mb)}`;
+  const pct = Math.min(100, (100 * b.mb) / b.capacidad_mb);
+  $("#mia-barra").style.width = `${pct}%`;
+  $("#mia-barra").classList.toggle("excede", b.libre_hoy_mb != null && b.mb > b.libre_hoy_mb);
+  $("#mia-libre").textContent = b.libre_hoy_mb == null
+    ? `Capacidad de librerías: ${mb(b.capacidad_mb)}`
+    : `Libre hoy según tu respaldo: ${mb(b.libre_hoy_mb)} de ${mb(b.capacidad_mb)}`;
+  $("#mia-sonidos").innerHTML = n ? b.sonidos.map((s) => `<li class="${s.existe ? "" : "perdido"}">
+      <span class="nombre">${esc(s.nombre)}<span class="meta">${esc(s.archivo)}</span></span>
+      <button class="quitar" data-quitar="${s.posicion}" title="Quitar de la librería">✕</button></li>`).join("")
+    : '<li class="vacio-mia">Agrega sonidos con el botón + de cada fila.</li>';
+  $("#mia-motivos").innerHTML = b.motivos.map((m) => `<p class="aviso-mia">${esc(m)}</p>`).join("");
+  $("#generar").disabled = !b.puede_generar;
+}
+
+async function refrescarMia() {
+  try { pintarMia(await llamar("borrador")); } catch (e) { /* ya se mostró */ }
+}
+
+async function agregar(id) {
+  estado("Revisando el sonido…");
+  const b = await llamar("agregar_al_borrador", id);
+  pintarMia(b);
+  estado(`Agregado. Mi librería: ${b.sonidos.length} sonidos.`);
+}
+
+async function generar() {
+  const boton = $("#generar");
+  if (boton.disabled) return;
+  boton.disabled = true;
+  try {
+    estado("Generando la librería… (copia las waveforms; puede tardar)");
+    let r = await llamar("generar_borrador", false);
+    if (r.existe) {
+      const ok = await preguntar(`Ya existe ${r.ruta}. ¿Reemplazarlo?`);
+      if (!ok) { estado("No se generó: el archivo existente quedó igual."); return; }
+      r = await llamar("generar_borrador", true);
+    }
+    const inf = r.informe;
+    $("#detalle").innerHTML = `
+      <h2>Librería generada</h2>
+      <div class="origen">${esc(r.ruta)}</div>
+      <p>${inf.performances.length} sonidos · ${inf.waveforms.length} waveforms · ${mb(inf.mb)} de muestras.</p>
+      ${inf.avisos.map((a) => `<p class="nota-chica">${esc(a)}</p>`).join("")}
+      <h3 style="margin-left:0">Sonidos</h3>
+      <ol>${inf.performances.map((p) => `<li>${esc(p)}</li>`).join("")}</ol>`;
+    estado(`Librería generada: ${r.ruta}`);
+  } finally {
+    await refrescarMia();
+  }
 }
 
 async function verMis() {
@@ -127,6 +188,7 @@ async function reindexar() {
     seleccion = null;
     $("#detalle").innerHTML = '<p class="vacio">Elige un sonido para ver sus waveforms.</p>';
     await refrescar();
+    await refrescarMia();          // un sonido del borrador puede haber desaparecido
   } finally {
     boton.disabled = false;
   }
@@ -141,11 +203,25 @@ function iniciar() {
   }));
   $("#busqueda").addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(refrescar, 250); });
   $("#lista").addEventListener("click", (ev) => {
+    const mas = ev.target.closest(".mas");
+    if (mas) {                     // el + no abre el detalle
+      if (mas.dataset.agregar) agregar(Number(mas.dataset.agregar)).catch(() => {});
+      return;
+    }
     const f = ev.target.closest(".fila");
     if (f) verDetalle(Number(f.dataset.id)).catch(() => {});
   });
+  $("#mia-sonidos").addEventListener("click", (ev) => {
+    const q = ev.target.closest("[data-quitar]");
+    if (q) llamar("quitar_del_borrador", Number(q.dataset.quitar)).then(pintarMia).catch(() => {});
+  });
+  $("#mia-nombre").addEventListener("change", (ev) => {
+    llamar("renombrar_borrador", ev.target.value).then(pintarMia).catch(() => {});
+  });
+  $("#generar").addEventListener("click", () => generar().catch(() => {}));
   $("#reindexar").addEventListener("click", () => reindexar().catch(() => {}));
   refrescar();
+  refrescarMia();
 }
 
 window.addEventListener("pywebviewready", iniciar);

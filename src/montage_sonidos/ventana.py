@@ -41,6 +41,22 @@ class Api:
     def indexar(self):
         return self._seguro(self._c.indexar)
 
+    # --- borrador de librería -------------------------------------------------------------
+    def borrador(self):
+        return self._seguro(lambda: self._c.borrador())
+
+    def agregar_al_borrador(self, performance_id):
+        return self._seguro(lambda: self._c.agregar_al_borrador(int(performance_id)))
+
+    def quitar_del_borrador(self, posicion):
+        return self._seguro(lambda: self._c.quitar_del_borrador(int(posicion)))
+
+    def renombrar_borrador(self, nombre):
+        return self._seguro(lambda: self._c.renombrar_borrador(str(nombre or "")))
+
+    def generar_borrador(self, sobrescribir=False):
+        return self._seguro(lambda: self._c.generar_borrador(bool(sobrescribir)))
+
 
 def abrir_ventana(config: Config) -> None:
     import webview
