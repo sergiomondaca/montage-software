@@ -98,6 +98,8 @@ async function verMis() {
   const r = await llamar("mis_sonidos", $("#busqueda").value);
   const abiertos = $("#busqueda").value.trim() !== "";
   const html = r.temas.map((t) => {
+    // un tema con una sola versión no necesita grupo: se muestra como fila directa
+    if (t.sonidos.length === 1) return `<div class="suelto">${filaSonido(t.sonidos[0], esc(t.sonidos[0].archivo))}</div>`;
     const incompletos = t.sonidos.some((s) => s.incompleto) ? ' <span class="aviso">⚠</span>' : "";
     return `<details class="grupo"${abiertos ? " open" : ""}><summary>${esc(t.tema)}${incompletos}
       <span class="cuenta">${t.sonidos.length}</span></summary>

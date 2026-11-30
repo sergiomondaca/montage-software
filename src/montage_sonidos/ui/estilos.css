@@ -92,7 +92,7 @@ button.mas:disabled { color: var(--suave); border-color: var(--borde); opacity: 
 .fila.sel { background: var(--seleccion); }
 .fila .nombre { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fila .meta { color: var(--suave); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lista-plana .fila { padding-left: 14px; }
+.lista-plana .fila, .suelto .fila { padding-left: 14px; }
 .aviso { color: var(--aviso); margin-left: 6px; }
 .nota { padding: 10px 14px; color: var(--suave); }
 
