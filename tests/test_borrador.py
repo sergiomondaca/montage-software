@@ -271,3 +271,19 @@ def test_consultar_no_bloquea_el_reindexado(cat, tmp_path):
     otro = Catalogo(cat.config)
     otro.con.execute("PRAGMA busy_timeout = 200")
     assert otro.indexar()["eliminados"] == 1
+
+
+def test_copias_identicas_dentro_de_un_respaldo_se_muestran_una_vez(tmp_path):
+    """El teclado guarda la misma librería más de una vez en un respaldo: las copias idénticas se
+    muestran una vez; dos sonidos distintos con el mismo nombre se muestran los dos."""
+    col = tmp_path / "col"
+    col.mkdir()
+    (col / "pack.X7A").write_bytes(libreria_real(
+        [("SX Mio", []),
+         ("Keys", [], {"id": 0x3F2800}), ("Keys", [], {"id": 0x3F2D00}),                # copia idéntica
+         ("Flutes", [], {"id": 0x3F2801}), ("Flutes", [], {"id": 0x3F2D01, "arps": [[0x1763]]})],  # distintos
+        [], grupo=0x3F2, version="4.0.5"))
+    c = Catalogo(Config(carpetas=[str(col)], ruta_indice=str(tmp_path / "i.sqlite")))
+    c.indexar()
+    g = next(x for x in c.catalogo_por_libreria()["librerias"] if x["nombre"] == "Librerías en pack.X7A")
+    assert sorted(x["nombre"] for x in g["sonidos"]) == ["Flutes", "Flutes", "Keys"]

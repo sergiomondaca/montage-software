@@ -124,7 +124,7 @@ class Catalogo:
                                  f"WHERE {donde}", params).fetchone()[0]
         filas = self.con.execute(
             f"SELECT p.id, p.nombre, al.propio, p.categoria, p.incompleto, p.perf_id, p.grupo, a.nombre AS archivo, "
-            f"a.extension, a.huella, a.creado, p.archivo_id, (SELECT MIN(q.grupo) FROM performances q WHERE q.archivo_id=p.archivo_id) AS grupo_min, "
+            f"a.extension, a.huella, a.creado, p.archivo_id, p.huella_carga, (SELECT MIN(q.grupo) FROM performances q WHERE q.archivo_id=p.archivo_id) AS grupo_min, "
             f"(SELECT COUNT(*) FROM usos u WHERE u.performance_id=p.id) AS n_wf, "
             f"(SELECT COALESCE(SUM(w.tam),0) FROM usos u JOIN waveforms w ON w.archivo_id=p.archivo_id "
             f" AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=p.id) AS bytes "
@@ -165,6 +165,7 @@ class Catalogo:
             "SELECT DISTINCT p.nombre FROM performances p JOIN archivos a ON a.id=p.archivo_id "
             "WHERE a.extension='.X7L'")}
         grupos: dict[str, list] = {}
+        vistos: set[tuple] = set()
         for f in filas:
             libreria = self._libreria_de(f)
             if f["extension"] not in (".X7L", ".X7A", ".X7B"):
@@ -173,6 +174,11 @@ class Catalogo:
                 libreria = SIN_LIBRERIA
             elif libreria.startswith("Librerías en ") and f["nombre"] in nombres_x7l:
                 continue                                       # esa librería ya está como .X7L
+            if f["huella_carga"] is not None and libreria != SIN_LIBRERIA:   # Sin librería tiene su propia regla
+                clave = (libreria, f["nombre"], f["huella_carga"])
+                if clave in vistos:
+                    continue                                   # copia idéntica en el mismo grupo
+                vistos.add(clave)
             grupos.setdefault(libreria, []).append(f)
         if SIN_LIBRERIA in grupos:
             preferencia = sorted(grupos[SIN_LIBRERIA], key=lambda f: (f["extension"] != ".X7A", -(f["creado"] or 0)))

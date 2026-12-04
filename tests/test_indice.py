@@ -107,7 +107,7 @@ def test_archivo_con_error_se_reintenta(tmp_path, con, monkeypatch):
     lib = _escribir(tmp_path / "lib.X7L", libreria([("A", [])]))
     real = indice.abrir_indices
 
-    def bloqueado(ruta):
+    def bloqueado(ruta, **kwargs):
         raise OSError("archivo bloqueado por la sincronización")
     monkeypatch.setattr(indice, "abrir_indices", bloqueado)
     assert indexar(con, [lib]).con_error == 1

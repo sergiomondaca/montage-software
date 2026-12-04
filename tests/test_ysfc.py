@@ -40,7 +40,7 @@ def test_recalcula_offsets(ysfc_sintetico):
 
 @pytest.mark.real
 def test_ida_y_vuelta_t9t9():
-    ruta = archivo_real("Sounds/Toto/T9T9_montage/T9T9.X7L")
+    ruta = archivo_real("Sounds/Toto/T9T9_montage/Toto.X7L")
     assert escribir_ysfc(abrir_ysfc(ruta)) == ruta.read_bytes()
 
 

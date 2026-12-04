@@ -87,8 +87,9 @@ def abrir_ysfc(ruta: Path) -> ArchivoYSFC:
     return leer_ysfc(memoryview(mapa), str(ruta))
 
 
-def abrir_indices(ruta: Path) -> ArchivoYSFC:
-    """Lee solo la cabecera y los bloques de índice (E*), con lectura normal (sin mmap).
+def abrir_indices(ruta: Path, extra: tuple[str, ...] = ()) -> ArchivoYSFC:
+    """Lee solo la cabecera y los bloques de índice (E*), más los de `extra` (p. ej. "DPFM"), con
+    lectura normal (sin mmap).
 
     Sirve para verificar o catalogar sin cargar muestras y sin dejar el archivo bloqueado.
     """
@@ -114,7 +115,7 @@ def abrir_indices(ruta: Path) -> ArchivoYSFC:
         cabecera = f.read(inicio_bloques)
         bloques = []
         for id_, off in entradas_cat:
-            if not id_.startswith("E"):
+            if not id_.startswith("E") and id_ not in extra:
                 continue
             fin = ordenados[ordenados.index(off) + 1]
             f.seek(off)

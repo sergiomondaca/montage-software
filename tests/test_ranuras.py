@@ -61,10 +61,11 @@ def test_ranuras_respaldo_real(tmp_path, con):
     indexar(con, rutas + ([respaldo] if respaldo not in rutas else []))
     rid = _id(con, "MontageBackup.X7A")
     por_banco = {r.banco: r for r in identificar_ranuras(con, rid)}
-    assert por_banco[2].nombre_archivo.startswith("MONTAGE_Expanded")
+    assert por_banco[2].nombre_archivo.lower().replace("_", " ").startswith("montage expanded")
     assert por_banco[6].nombre_archivo.startswith("KApro CS80")
     nombres = [c.nombre_archivo for c in candidatos(con, rid, 9, 1)]
-    assert nombres and not any(n.startswith(("MONTAGE_Expanded", "KApro CS80")) for n in nombres)
+    assert nombres and not any(n.lower().replace("_", " ").startswith(("montage expanded", "kapro cs80"))
+                               for n in nombres)
 
 
 def test_candidatos_solo_librerias_x7l(tmp_path, con):
