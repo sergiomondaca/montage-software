@@ -67,6 +67,10 @@ function editarEnLista(fila) {
         estado(s.original ? `«${s.original}» se llamará «${s.nombre}» en tus librerías (el original no cambia).`
                           : `«${s.nombre}» vuelve a su nombre original.`);
         refrescarMia();
+        const mensaje = $("#estado").textContent;
+        await refrescar();                 // la lista se reordena y busca por el nombre nuevo
+        estado(mensaje);
+        return;
       } catch (e) { /* el motivo ya está en la barra de estado */ }
     }
     const tmp = document.createElement("span");

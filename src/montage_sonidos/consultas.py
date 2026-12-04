@@ -66,52 +66,71 @@ class Catalogo:
         return "Le falta la waveform " + ", ".join(_donde(f["banco"], f["numero"]) for f in faltan) + "."
 
     # --- vistas ---------------------------------------------------------------------------
+    def _preparar_alias(self) -> None:
+        """Tabla temporal alias(pid, propio) con los nombres propios, para buscar y ordenar en SQL."""
+        self.con.execute("CREATE TEMP TABLE IF NOT EXISTS alias(pid INTEGER PRIMARY KEY, propio TEXT)")
+        self.con.execute("DELETE FROM alias")
+        for clave, propio in self._nombres().items():
+            ruta, indice, nombre = clave.split("|", 2)
+            f = self.con.execute("SELECT p.id FROM performances p JOIN archivos a ON a.id=p.archivo_id "
+                                 "WHERE a.ruta=? AND p.indice=? AND p.nombre=?", (ruta, int(indice), nombre)).fetchone()
+            if f is not None:
+                self.con.execute("INSERT OR REPLACE INTO alias VALUES (?, ?)", (f["id"], propio))
+
     def mis_sonidos(self, busqueda: str = "") -> dict:
         prefijo = self.config.prefijo_mis_sonidos
+        self._preparar_alias()
         # El mismo sonido puede estar en varios archivos: gana el respaldo completo (.X7A, que trae
-        # las librerías de cada ranura) y, entre iguales, el último copiado al PC.
+        # las librerías de cada ranura) y, entre iguales, el último copiado al PC. Dentro de ese
+        # archivo se muestran todos, aunque dos sonidos se llamen igual.
         filas = self.con.execute(
-            "SELECT p.id, p.nombre, p.indice, p.grupo, p.incompleto, p.archivo_id, a.nombre AS archivo, a.ruta, a.extension "
-            "FROM performances p JOIN archivos a ON a.id=p.archivo_id WHERE p.nombre LIKE ? "
-            "ORDER BY a.extension<>'.X7A', a.creado DESC", (_like(busqueda),)).fetchall()
+            "SELECT p.id, p.nombre, al.propio, p.grupo, p.incompleto, p.archivo_id, a.nombre AS archivo "
+            "FROM performances p JOIN archivos a ON a.id=p.archivo_id LEFT JOIN alias al ON al.pid=p.id "
+            "WHERE p.nombre LIKE ? OR al.propio LIKE ? "
+            "ORDER BY a.extension<>'.X7A', a.creado DESC, p.indice", (_like(busqueda), _like(busqueda))).fetchall()
         respaldo = self._ultimo_respaldo()
-        nombres = self._nombres()
-        temas: dict[str, dict[str, dict]] = {}
+        temas: dict[str, list[dict]] = {}
+        duenio: dict[str, int] = {}
         otros = set()
         for f in filas:
             if es_mio(f["nombre"], prefijo):
-                por_nombre = temas.setdefault(tema(f["nombre"], prefijo), {})
-                if f["nombre"] not in por_nombre:
-                    motivo = self._motivo(f["id"], bool(f["incompleto"]))
-                    propio = nombres.get(clave_sonido(f["ruta"], f["indice"], f["nombre"]))
-                    por_nombre[f["nombre"]] = {
-                        "id": f["id"], "nombre": propio or f["nombre"], "original": f["nombre"] if propio else None, "variante": variante(f["nombre"], prefijo),
-                        "incompleto": bool(f["incompleto"]), "archivo": f["archivo"],
-                        "incluible": motivo is None, "motivo": motivo}
+                if duenio.setdefault(f["nombre"], f["archivo_id"]) != f["archivo_id"]:
+                    continue
+                mostrado = f["propio"] or f["nombre"]
+                propio_es_mio = es_mio(mostrado, prefijo)
+                motivo = self._motivo(f["id"], bool(f["incompleto"]))
+                temas.setdefault(tema(mostrado, prefijo) if propio_es_mio else mostrado.strip(), []).append({
+                    "id": f["id"], "nombre": mostrado, "original": f["nombre"] if f["propio"] else None,
+                    "variante": variante(mostrado, prefijo) if propio_es_mio else 1,
+                    "incompleto": bool(f["incompleto"]), "archivo": f["archivo"],
+                    "incluible": motivo is None, "motivo": motivo})
             elif f["grupo"] == GRUPO_USER and respaldo is not None and f["archivo_id"] == respaldo:
                 otros.add(f["nombre"])
-        return {"temas": [{"tema": t, "sonidos": sorted(s.values(), key=lambda x: (x["variante"], x["nombre"]))}
+        return {"temas": [{"tema": t, "sonidos": sorted(s, key=lambda x: (x["variante"], x["nombre"].lower()))}
                           for t, s in sorted(temas.items(), key=lambda x: x[0].lower())],
                 "otros_user": len(otros)}
 
     def catalogo(self, busqueda: str = "", archivo_id: int | None = None, limite: int = 500) -> dict:
-        donde, params = "p.nombre LIKE ?", [_like(busqueda)]
+        self._preparar_alias()
+        donde, params = "(p.nombre LIKE ? OR al.propio LIKE ?)", [_like(busqueda), _like(busqueda)]
         if archivo_id is not None:
             donde += " AND p.archivo_id=?"
             params.append(archivo_id)
-        total = self.con.execute(f"SELECT COUNT(*) FROM performances p WHERE {donde}", params).fetchone()[0]
+        total = self.con.execute(f"SELECT COUNT(*) FROM performances p LEFT JOIN alias al ON al.pid=p.id "
+                                 f"WHERE {donde}", params).fetchone()[0]
         filas = self.con.execute(
-            f"SELECT p.id, p.nombre, p.indice, p.categoria, p.incompleto, a.nombre AS archivo, a.ruta, "
+            f"SELECT p.id, p.nombre, al.propio, p.categoria, p.incompleto, a.nombre AS archivo, "
             f"(SELECT COUNT(*) FROM usos u WHERE u.performance_id=p.id) AS n_wf, "
             f"(SELECT COALESCE(SUM(w.tam),0) FROM usos u JOIN waveforms w ON w.archivo_id=p.archivo_id "
             f" AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=p.id) AS bytes "
-            f"FROM performances p JOIN archivos a ON a.id=p.archivo_id WHERE {donde} "
-            f"ORDER BY p.nombre COLLATE NOCASE LIMIT ?", params + [limite]).fetchall()
-        sonidos, nombres = [], self._nombres()
+            f"FROM performances p JOIN archivos a ON a.id=p.archivo_id LEFT JOIN alias al ON al.pid=p.id "
+            f"WHERE {donde} ORDER BY COALESCE(al.propio, p.nombre) COLLATE NOCASE LIMIT ?",
+            params + [limite]).fetchall()
+        sonidos = []
         for f in filas:
             motivo = self._motivo(f["id"], bool(f["incompleto"]))
-            propio = nombres.get(clave_sonido(f["ruta"], f["indice"], f["nombre"]))
-            sonidos.append({"id": f["id"], "nombre": propio or f["nombre"], "original": f["nombre"] if propio else None,
+            sonidos.append({"id": f["id"], "nombre": f["propio"] or f["nombre"],
+                            "original": f["nombre"] if f["propio"] else None,
                             "archivo": f["archivo"], "categoria": f["categoria"],
                             "n_waveforms": f["n_wf"], "mb": round(f["bytes"] / MB, 1),
                             "incompleto": bool(f["incompleto"]), "incluible": motivo is None, "motivo": motivo})

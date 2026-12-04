@@ -156,10 +156,42 @@ def test_renombrar_actualiza_lo_que_ya_esta_en_el_borrador(cat):
     assert cat.generar_borrador()["informe"]["performances"] == ["Pad Show"]
 
 
-def test_mis_sonidos_muestra_el_nombre_propio_sin_cambiar_el_tema(cat):
+def test_mis_sonidos_muestra_el_nombre_propio(cat):
     pid = _id(cat, "SX Roto", "resp.X7A")
     cat.renombrar(pid, "SX Roto Final")
     temas = cat.mis_sonidos()["temas"]
-    assert [t["tema"] for t in temas] == ["Roto"]
+    assert [t["tema"] for t in temas] == ["Roto Final"]          # el tema sale del nombre nuevo
     s = temas[0]["sonidos"][0]
     assert s["nombre"] == "SX Roto Final" and s["original"] == "SX Roto"
+
+
+def test_buscar_por_el_nombre_nuevo_y_por_el_original(cat):
+    pid = _id(cat, "Uno", "lib1.X7L")
+    cat.renombrar(pid, "Piano Show")
+    assert pid in [x["id"] for x in cat.catalogo("show")["sonidos"]]
+    assert pid in [x["id"] for x in cat.catalogo("uno")["sonidos"]]
+    assert cat.catalogo("show")["total"] == 1
+    roto = _id(cat, "SX Roto", "resp.X7A")
+    cat.renombrar(roto, "SX Telefono")
+    assert [t["tema"] for t in cat.mis_sonidos("telef")["temas"]] == ["Telefono"]
+    assert [t["tema"] for t in cat.mis_sonidos("roto")["temas"]] == ["Telefono"]
+
+
+def test_lista_ordenada_por_el_nombre_nuevo(cat):
+    cat.renombrar(_id(cat, "Uno", "lib1.X7L"), "Aaa Primero")
+    nombres = [x["nombre"] for x in cat.catalogo("")["sonidos"]]
+    assert nombres[0] == "Aaa Primero"
+
+
+def test_mis_sonidos_muestra_repetidos_del_mismo_archivo(tmp_path):
+    col = tmp_path / "col"
+    col.mkdir()
+    (col / "resp.X7A").write_bytes(libreria_real(
+        [("SX Sirius", [(1, 1)]), ("SX Sirius", [(1, 1)]), ("SX Otro", [(1, 1)])],
+        [(0x10001, "a", MB)], grupo=0x3F2, version="4.0.5"))
+    (col / "copia.X7U").write_bytes(libreria_real(
+        [("SX Sirius", [(1, 1)])], [(0x10001, "a", MB)], grupo=0x3F2, version="4.0.5"))
+    c = Catalogo(Config(carpetas=[str(col)], ruta_indice=str(tmp_path / "i.sqlite")))
+    c.indexar()
+    sirius = next(t for t in c.mis_sonidos()["temas"] if t["tema"] == "Sirius")
+    assert len(sirius["sonidos"]) == 2 and {x["archivo"] for x in sirius["sonidos"]} == {"resp.X7A"}
