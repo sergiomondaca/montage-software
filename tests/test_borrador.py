@@ -130,3 +130,36 @@ def test_borrador_viejo_sin_nombres_nuevos(tmp_path):
     ruta = tmp_path / "b.json"
     ruta.write_text('{"nombre": "X", "items": [{"ruta": "a.X7L", "indice": 1, "nombre": "Uno"}]}', encoding="utf-8")
     assert cargar_borrador(ruta).items[0].nuevo_nombre is None
+
+
+# --- Nombre propio de un sonido (desde la lista) ---
+
+def test_renombrar_desde_la_lista(cat):
+    pid = _id(cat, "Uno", "lib1.X7L")
+    r = cat.renombrar(pid, " Piano Show ")
+    assert r == {"id": pid, "nombre": "Piano Show", "original": "Uno"}
+    fila = next(s for s in cat.catalogo("Uno")["sonidos"] if s["id"] == pid)
+    assert fila["nombre"] == "Piano Show" and fila["original"] == "Uno"
+    assert cat.agregar_al_borrador(pid)["sonidos"][0]["nombre"] == "Piano Show"
+    otro = Catalogo(cat.config)                                   # se guarda en disco
+    assert next(s for s in otro.catalogo("Uno")["sonidos"] if s["id"] == pid)["nombre"] == "Piano Show"
+    assert cat.renombrar(pid, "Uno") == {"id": pid, "nombre": "Uno", "original": None}
+    assert cat.renombrar(pid, "Ñandú") == {"error": "El nombre solo puede llevar letras sin tilde ni ñ, "
+                                                     "números, espacios y signos simples."}
+
+
+def test_renombrar_actualiza_lo_que_ya_esta_en_el_borrador(cat):
+    pid = _id(cat, "Dos", "lib1.X7L")
+    cat.agregar_al_borrador(pid)
+    cat.renombrar(pid, "Pad Show")
+    assert cat.borrador()["sonidos"][0]["nombre"] == "Pad Show"
+    assert cat.generar_borrador()["informe"]["performances"] == ["Pad Show"]
+
+
+def test_mis_sonidos_muestra_el_nombre_propio_sin_cambiar_el_tema(cat):
+    pid = _id(cat, "SX Roto", "resp.X7A")
+    cat.renombrar(pid, "SX Roto Final")
+    temas = cat.mis_sonidos()["temas"]
+    assert [t["tema"] for t in temas] == ["Roto"]
+    s = temas[0]["sonidos"][0]
+    assert s["nombre"] == "SX Roto Final" and s["original"] == "SX Roto"

@@ -33,7 +33,52 @@ function filaSonido(s, meta) {
     ? `<button class="mas" disabled title="${esc(s.motivo)}">+</button>`
     : `<button class="mas" data-agregar="${s.id}" title="Agregar a Mi librería">+</button>`;
   return `<div class="fila${seleccion === s.id ? " sel" : ""}" data-id="${s.id}">
-    <span class="nombre">${esc(s.nombre)}${aviso}</span><span class="meta">${meta}</span>${mas}</div>`;
+    <span class="nombre" title="Doble clic para cambiar el nombre">${textoNombre(s)}${aviso}</span>
+    <span class="meta">${meta}</span>${mas}</div>`;
+}
+
+function textoNombre(s) {
+  const marca = s.original ? ` <span class="renombrado" title="Nombre original: ${esc(s.original)}">✎</span>` : "";
+  return `<span class="texto-nombre" data-valor="${esc(s.nombre)}">${esc(s.nombre)}</span>${marca}`;
+}
+
+function editarEnLista(fila) {
+  const texto = fila.querySelector(".texto-nombre");
+  if (!texto) return;
+  const id = Number(fila.dataset.id);
+  const campo = document.createElement("input");
+  campo.type = "text";
+  campo.maxLength = 20;                // el MONTAGE admite hasta 20 caracteres
+  campo.className = "nombre-sonido";
+  campo.value = texto.dataset.valor;
+  const marca = fila.querySelector(".renombrado");
+  if (marca) marca.remove();
+  texto.replaceWith(campo);
+  campo.focus();
+  campo.select();
+  let listo = false;
+  const terminar = async (guardar) => {
+    if (listo) return;
+    listo = true;
+    let s = null;
+    if (guardar && campo.value.trim() !== texto.dataset.valor) {
+      try {
+        s = await llamar("renombrar", id, campo.value);
+        estado(s.original ? `«${s.original}» se llamará «${s.nombre}» en tus librerías (el original no cambia).`
+                          : `«${s.nombre}» vuelve a su nombre original.`);
+        refrescarMia();
+      } catch (e) { /* el motivo ya está en la barra de estado */ }
+    }
+    const tmp = document.createElement("span");
+    tmp.innerHTML = s ? textoNombre(s) : texto.outerHTML + (marca ? marca.outerHTML : "");
+    campo.replaceWith(...tmp.childNodes);
+  };
+  campo.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") terminar(true);
+    else if (ev.key === "Escape") terminar(false);
+  });
+  campo.addEventListener("blur", () => terminar(true));
+  campo.addEventListener("click", (ev) => ev.stopPropagation());   // escribir no abre el detalle
 }
 
 // --- Mi librería -------------------------------------------------------------------------
@@ -242,8 +287,13 @@ function iniciar() {
       if (mas.dataset.agregar) agregar(Number(mas.dataset.agregar)).catch(() => {});
       return;
     }
+    if (ev.target.closest("input")) return;
     const f = ev.target.closest(".fila");
     if (f) verDetalle(Number(f.dataset.id)).catch(() => {});
+  });
+  $("#lista").addEventListener("dblclick", (ev) => {
+    const n = ev.target.closest(".fila .nombre");
+    if (n && !n.querySelector("input")) editarEnLista(n.closest(".fila"));
   });
   $("#mia-sonidos").addEventListener("click", (ev) => {
     const q = ev.target.closest("[data-quitar]");

@@ -67,6 +67,11 @@ main.ancha #detalle, main.ancha #mia { display: none; }
 #mia-sonidos .nombre { display: inline-flex; flex-direction: column; width: calc(100% - 30px); }
 #mia-sonidos .meta { color: var(--suave); font-size: 11px; }
 #mia-sonidos li.perdido .nombre { color: var(--aviso); text-decoration: line-through; }
+.fila .nombre input.nombre-sonido {
+  font: inherit; width: 100%; padding: 1px 4px; border: 1px solid var(--acento); border-radius: 4px;
+  background: var(--fondo); color: var(--texto);
+}
+.renombrado { color: var(--acento); font-size: 12px; margin-left: 4px; }
 #mia-sonidos .editable { cursor: text; border-radius: 4px; padding: 0 2px; margin: 0 -2px; }
 #mia-sonidos .editable:hover { background: var(--fondo); outline: 1px dashed var(--borde); }
 #mia-sonidos input.nombre-sonido {

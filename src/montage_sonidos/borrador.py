@@ -60,3 +60,25 @@ def nombre_de_archivo(nombre: str) -> str:
     if limpio.split(".")[0].upper() in _RESERVADOS:
         limpio += "_"
     return limpio
+
+
+# --- Nombres propios: el nombre que el usuario le da a un sonido para sus librerías -------------
+
+def clave_sonido(ruta: str, indice: int, nombre: str) -> str:
+    return f"{ruta}|{indice}|{nombre}"
+
+
+def cargar_nombres(ruta: Path) -> dict[str, str]:
+    try:
+        datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in datos.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def guardar_nombres(nombres: dict[str, str], ruta: Path) -> None:
+    ruta = Path(ruta)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    temporal = ruta.with_name(ruta.name + ".tmp")
+    temporal.write_text(json.dumps(nombres, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporal, ruta)

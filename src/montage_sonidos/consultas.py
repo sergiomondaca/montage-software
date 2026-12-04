@@ -4,7 +4,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 
-from .borrador import CAPACIDAD, ItemBorrador, cargar_borrador, guardar_borrador, nombre_de_archivo
+from .borrador import (CAPACIDAD, ItemBorrador, cargar_borrador, cargar_nombres, clave_sonido, guardar_borrador,
+                       guardar_nombres, nombre_de_archivo)
 from .config import Config
 from .dpfm import validar_nombre
 from .indice import abrir_indice, indexar, mb_a_descargar
@@ -70,10 +71,11 @@ class Catalogo:
         # El mismo sonido puede estar en varios archivos: gana el respaldo completo (.X7A, que trae
         # las librerías de cada ranura) y, entre iguales, el último copiado al PC.
         filas = self.con.execute(
-            "SELECT p.id, p.nombre, p.grupo, p.incompleto, p.archivo_id, a.nombre AS archivo, a.extension "
+            "SELECT p.id, p.nombre, p.indice, p.grupo, p.incompleto, p.archivo_id, a.nombre AS archivo, a.ruta, a.extension "
             "FROM performances p JOIN archivos a ON a.id=p.archivo_id WHERE p.nombre LIKE ? "
             "ORDER BY a.extension<>'.X7A', a.creado DESC", (_like(busqueda),)).fetchall()
         respaldo = self._ultimo_respaldo()
+        nombres = self._nombres()
         temas: dict[str, dict[str, dict]] = {}
         otros = set()
         for f in filas:
@@ -81,8 +83,9 @@ class Catalogo:
                 por_nombre = temas.setdefault(tema(f["nombre"], prefijo), {})
                 if f["nombre"] not in por_nombre:
                     motivo = self._motivo(f["id"], bool(f["incompleto"]))
+                    propio = nombres.get(clave_sonido(f["ruta"], f["indice"], f["nombre"]))
                     por_nombre[f["nombre"]] = {
-                        "id": f["id"], "nombre": f["nombre"], "variante": variante(f["nombre"], prefijo),
+                        "id": f["id"], "nombre": propio or f["nombre"], "original": f["nombre"] if propio else None, "variante": variante(f["nombre"], prefijo),
                         "incompleto": bool(f["incompleto"]), "archivo": f["archivo"],
                         "incluible": motivo is None, "motivo": motivo}
             elif f["grupo"] == GRUPO_USER and respaldo is not None and f["archivo_id"] == respaldo:
@@ -98,16 +101,18 @@ class Catalogo:
             params.append(archivo_id)
         total = self.con.execute(f"SELECT COUNT(*) FROM performances p WHERE {donde}", params).fetchone()[0]
         filas = self.con.execute(
-            f"SELECT p.id, p.nombre, p.categoria, p.incompleto, a.nombre AS archivo, "
+            f"SELECT p.id, p.nombre, p.indice, p.categoria, p.incompleto, a.nombre AS archivo, a.ruta, "
             f"(SELECT COUNT(*) FROM usos u WHERE u.performance_id=p.id) AS n_wf, "
             f"(SELECT COALESCE(SUM(w.tam),0) FROM usos u JOIN waveforms w ON w.archivo_id=p.archivo_id "
             f" AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=p.id) AS bytes "
             f"FROM performances p JOIN archivos a ON a.id=p.archivo_id WHERE {donde} "
             f"ORDER BY p.nombre COLLATE NOCASE LIMIT ?", params + [limite]).fetchall()
-        sonidos = []
+        sonidos, nombres = [], self._nombres()
         for f in filas:
             motivo = self._motivo(f["id"], bool(f["incompleto"]))
-            sonidos.append({"id": f["id"], "nombre": f["nombre"], "archivo": f["archivo"], "categoria": f["categoria"],
+            propio = nombres.get(clave_sonido(f["ruta"], f["indice"], f["nombre"]))
+            sonidos.append({"id": f["id"], "nombre": propio or f["nombre"], "original": f["nombre"] if propio else None,
+                            "archivo": f["archivo"], "categoria": f["categoria"],
                             "n_waveforms": f["n_wf"], "mb": round(f["bytes"] / MB, 1),
                             "incompleto": bool(f["incompleto"]), "incluible": motivo is None, "motivo": motivo})
         return {"total": total, "sonidos": sonidos}
@@ -204,6 +209,38 @@ class Catalogo:
                 "mb": round(sum(tamanos.values()) / MB, 1), "capacidad_mb": round(CAPACIDAD / MB),
                 "libre_hoy_mb": libre, "motivos": motivos, "puede_generar": bool(sonidos) and not motivos}
 
+    def _ruta_nombres(self) -> Path:
+        return Path(self.config.ruta_indice).parent / "nombres.json"
+
+    def _nombres(self) -> dict[str, str]:
+        return cargar_nombres(self._ruta_nombres())
+
+    def renombrar(self, performance_id: int, nombre: str) -> dict:
+        """Nombre propio de un sonido para las librerías que se generen; el original no se toca.
+        También se aplica a ese sonido si ya está en el borrador."""
+        f = self.con.execute("SELECT p.indice, p.nombre, a.ruta FROM performances p JOIN archivos a "
+                             "ON a.id=p.archivo_id WHERE p.id=?", (performance_id,)).fetchone()
+        if f is None:
+            return {"error": f"no existe el sonido {performance_id}"}
+        try:
+            limpio = validar_nombre(nombre)
+        except ValueError as e:
+            return {"error": str(e)}
+        propio = None if limpio == f["nombre"].strip() else limpio
+        nombres, clave = self._nombres(), clave_sonido(f["ruta"], f["indice"], f["nombre"])
+        if propio:
+            nombres[clave] = propio
+        else:
+            nombres.pop(clave, None)
+        guardar_nombres(nombres, self._ruta_nombres())
+        b = cargar_borrador(self._ruta_borrador())
+        tocados = [i for i in b.items if (i.ruta, i.indice, i.nombre) == (f["ruta"], f["indice"], f["nombre"])]
+        for i in tocados:
+            i.nuevo_nombre = propio
+        if tocados:
+            guardar_borrador(b, self._ruta_borrador())
+        return {"id": performance_id, "nombre": propio or f["nombre"], "original": f["nombre"] if propio else None}
+
     def agregar_al_borrador(self, performance_id: int) -> dict:
         f = self.con.execute("SELECT p.indice, p.nombre, a.ruta FROM performances p JOIN archivos a "
                              "ON a.id=p.archivo_id WHERE p.id=?", (performance_id,)).fetchone()
@@ -213,7 +250,8 @@ class Catalogo:
         if motivos:
             return {"error": " ".join(motivos)}
         b = cargar_borrador(self._ruta_borrador())
-        b.items.append(ItemBorrador(f["ruta"], f["indice"], f["nombre"]))
+        b.items.append(ItemBorrador(f["ruta"], f["indice"], f["nombre"],
+                                    self._nombres().get(clave_sonido(f["ruta"], f["indice"], f["nombre"]))))
         guardar_borrador(b, self._ruta_borrador())
         return self.borrador()
 
