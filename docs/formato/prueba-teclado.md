@@ -36,3 +36,8 @@ Conclusiones:
 - El área de relleno de la cabecera se escribe siempre como en una librería (0x50 FF + 00), no la
   del respaldo (que trae la tabla de ranuras). No se probó si la del respaldo molestaba.
 - El estado del ARP al cargar es el guardado en el sonido: la copia no lo cambia.
+| SX Mis Sonidos.X7L | 63 sonidos SX del respaldo, 6 waveforms (29 MB) | Cargan todos; SX ELO Telephone y SX Boogie Wonderland no suenan desde el teclado: todas sus partes tienen Keyboard Control apagado (los toca una song), igual que en User |
+| prueba-nombres.X7L | 3 sonidos renombrados (hasta 19 caracteres) | Los nombres aparecen bien |
+
+- El nombre de un sonido está en los bytes 4–23 de su carga (terminado en 00 si es más corto) y en
+  la entrada EPFM; cambiar ambos basta para que el teclado muestre el nombre nuevo.
