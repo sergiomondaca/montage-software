@@ -121,7 +121,7 @@ class Catalogo:
                                  f"WHERE {donde}", params).fetchone()[0]
         filas = self.con.execute(
             f"SELECT p.id, p.nombre, al.propio, p.categoria, p.incompleto, p.perf_id, p.grupo, a.nombre AS archivo, "
-            f"a.extension, (SELECT MIN(q.grupo) FROM performances q WHERE q.archivo_id=p.archivo_id) AS grupo_min, "
+            f"a.extension, a.huella, a.creado, p.archivo_id, (SELECT MIN(q.grupo) FROM performances q WHERE q.archivo_id=p.archivo_id) AS grupo_min, "
             f"(SELECT COUNT(*) FROM usos u WHERE u.performance_id=p.id) AS n_wf, "
             f"(SELECT COALESCE(SUM(w.tam),0) FROM usos u JOIN waveforms w ON w.archivo_id=p.archivo_id "
             f" AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=p.id) AS bytes "
@@ -152,12 +152,34 @@ class Catalogo:
         return f["archivo"][:-4] if f["extension"] == ".X7L" else f["archivo"]
 
     def catalogo_por_libreria(self, busqueda: str = "") -> dict:
-        total, filas = self._filas_catalogo(busqueda, None, None)
-        grupos: dict[str, list[dict]] = {}
+        """Sonidos agrupados por librería, sin repetidos: un .X7U idéntico a una .X7L no aparece; la
+        copia de una librería dentro de un respaldo tampoco si esa librería está como .X7L; lo que no
+        es de ninguna librería va a Sin librería, una sola vez por nombre (gana el respaldo más
+        reciente, como en Mis sonidos)."""
+        _, filas = self._filas_catalogo(busqueda, None, None)
+        huellas_x7l = {f["huella"] for f in self.con.execute("SELECT huella FROM archivos WHERE extension='.X7L'")}
+        nombres_x7l = {f["nombre"] for f in self.con.execute(
+            "SELECT DISTINCT p.nombre FROM performances p JOIN archivos a ON a.id=p.archivo_id "
+            "WHERE a.extension='.X7L'")}
+        grupos: dict[str, list] = {}
         for f in filas:
-            grupos.setdefault(self._libreria_de(f), []).append(self._fila_catalogo(f))
+            libreria = self._libreria_de(f)
+            if f["extension"] not in (".X7L", ".X7A", ".X7B"):
+                if f["huella"] in huellas_x7l:
+                    continue                                   # copia idéntica de una librería
+                libreria = SIN_LIBRERIA
+            elif libreria.startswith("Librerías en ") and f["nombre"] in nombres_x7l:
+                continue                                       # esa librería ya está como .X7L
+            grupos.setdefault(libreria, []).append(f)
+        if SIN_LIBRERIA in grupos:
+            preferencia = sorted(grupos[SIN_LIBRERIA], key=lambda f: (f["extension"] != ".X7A", -(f["creado"] or 0)))
+            duenio: dict[str, int] = {}
+            for f in preferencia:
+                duenio.setdefault(f["nombre"], f["archivo_id"])
+            grupos[SIN_LIBRERIA] = [f for f in grupos[SIN_LIBRERIA] if duenio[f["nombre"]] == f["archivo_id"]]
         orden = sorted(grupos, key=lambda n: (n == SIN_LIBRERIA, n.lower()))
-        return {"total": total, "librerias": [{"nombre": n, "sonidos": grupos[n]} for n in orden]}
+        return {"total": sum(len(grupos[n]) for n in orden),
+                "librerias": [{"nombre": n, "sonidos": [self._fila_catalogo(f) for f in grupos[n]]} for n in orden]}
 
     def detalle(self, performance_id: int) -> dict:
         p = self.con.execute(

@@ -202,23 +202,31 @@ def test_mis_sonidos_muestra_repetidos_del_mismo_archivo(tmp_path):
 # --- Catálogo agrupado por librería ---
 
 def test_catalogo_por_libreria(tmp_path):
+    import os
+    import time
     col = tmp_path / "col"
     col.mkdir()
     lib = libreria_real([("Piano", [(1, 1)]), ("Pad", [])], [(0x10001, "a", MB)])
     (col / "Mi Pack.X7L").write_bytes(lib)
-    (col / "Mi Pack.X7U").write_bytes(lib)
+    (col / "Mi Pack.X7U").write_bytes(lib)                       # copia idéntica: no se repite
+    (col / "MontageUser.X7U").write_bytes(libreria_real(           # archivo de usuario: Sin librería
+        [("SX Uno", []), ("Solo en X7U", [])], [], grupo=0x3F2, version="4.0.5"))
+    time.sleep(0.05)
     (col / "resp.X7A").write_bytes(libreria_real(
-        [("SX Uno", []), ("Bajo de User", []), ("Copia de librería", [], {"id": 0x3F2800})],
+        [("SX Uno", []), ("Bajo de User", []),
+         ("Piano", [], {"id": 0x3F2800}),                          # copia de una librería que tienes
+         ("Organ XS", [], {"id": 0x3F2801})],                      # de una librería que no tienes
         [], grupo=0x3F2, version="4.0.5"))
     c = Catalogo(Config(carpetas=[str(col)], ruta_indice=str(tmp_path / "i.sqlite")))
     c.indexar()
     r = c.catalogo_por_libreria()
-    assert [g["nombre"] for g in r["librerias"]] == ["Librerías en resp.X7A", "Mi Pack", "Mi Pack.X7U", "Sin librería"]
-    grupos = {g["nombre"]: [x["nombre"] for x in g["sonidos"]] for g in r["librerias"]}
-    assert grupos["Mi Pack"] == ["Pad", "Piano"]
-    assert grupos["Sin librería"] == ["Bajo de User", "SX Uno"]
-    assert grupos["Librerías en resp.X7A"] == ["Copia de librería"]
-    assert r["total"] == 7
+    assert [g["nombre"] for g in r["librerias"]] == ["Librerías en resp.X7A", "Mi Pack", "Sin librería"]
+    grupos = {g["nombre"]: [(x["nombre"], x["archivo"]) for x in g["sonidos"]] for g in r["librerias"]}
+    assert grupos["Mi Pack"] == [("Pad", "Mi Pack.X7L"), ("Piano", "Mi Pack.X7L")]
+    assert grupos["Librerías en resp.X7A"] == [("Organ XS", "resp.X7A")]
+    assert grupos["Sin librería"] == [("Bajo de User", "resp.X7A"), ("Solo en X7U", "MontageUser.X7U"),
+                                      ("SX Uno", "resp.X7A")]          # SX Uno una vez, del respaldo
+    assert r["total"] == 6
     s = next(x for x in r["librerias"][1]["sonidos"] if x["nombre"] == "Piano")
     assert s["n_waveforms"] == 1 and s["mb"] == 1.0 and s["incluible"] is True
     b = c.catalogo_por_libreria("bajo")
