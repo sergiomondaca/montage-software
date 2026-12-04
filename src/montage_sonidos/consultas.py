@@ -15,6 +15,7 @@ from .organizacion import es_mio, tema, variante
 from .ranuras import candidatos, identificar_ranuras
 
 GRUPO_USER = 0x3F2
+SIN_LIBRERIA = "Sin librería"
 MB = 2**20
 
 
@@ -110,7 +111,7 @@ class Catalogo:
                           for t, s in sorted(temas.items(), key=lambda x: x[0].lower())],
                 "otros_user": len(otros)}
 
-    def catalogo(self, busqueda: str = "", archivo_id: int | None = None, limite: int = 500) -> dict:
+    def _filas_catalogo(self, busqueda: str, archivo_id: int | None, limite: int | None):
         self._preparar_alias()
         donde, params = "(p.nombre LIKE ? OR al.propio LIKE ?)", [_like(busqueda), _like(busqueda)]
         if archivo_id is not None:
@@ -119,22 +120,44 @@ class Catalogo:
         total = self.con.execute(f"SELECT COUNT(*) FROM performances p LEFT JOIN alias al ON al.pid=p.id "
                                  f"WHERE {donde}", params).fetchone()[0]
         filas = self.con.execute(
-            f"SELECT p.id, p.nombre, al.propio, p.categoria, p.incompleto, a.nombre AS archivo, "
+            f"SELECT p.id, p.nombre, al.propio, p.categoria, p.incompleto, p.perf_id, p.grupo, a.nombre AS archivo, "
+            f"a.extension, (SELECT MIN(q.grupo) FROM performances q WHERE q.archivo_id=p.archivo_id) AS grupo_min, "
             f"(SELECT COUNT(*) FROM usos u WHERE u.performance_id=p.id) AS n_wf, "
             f"(SELECT COALESCE(SUM(w.tam),0) FROM usos u JOIN waveforms w ON w.archivo_id=p.archivo_id "
             f" AND w.banco=u.banco AND w.numero=u.numero WHERE u.performance_id=p.id) AS bytes "
             f"FROM performances p JOIN archivos a ON a.id=p.archivo_id LEFT JOIN alias al ON al.pid=p.id "
-            f"WHERE {donde} ORDER BY COALESCE(al.propio, p.nombre) COLLATE NOCASE LIMIT ?",
-            params + [limite]).fetchall()
-        sonidos = []
+            f"WHERE {donde} ORDER BY COALESCE(al.propio, p.nombre) COLLATE NOCASE"
+            + (" LIMIT ?" if limite is not None else ""), params + ([limite] if limite is not None else [])).fetchall()
+        return total, filas
+
+    def _fila_catalogo(self, f) -> dict:
+        motivo = self._motivo(f["id"], bool(f["incompleto"]))
+        return {"id": f["id"], "nombre": f["propio"] or f["nombre"], "original": f["nombre"] if f["propio"] else None,
+                "archivo": f["archivo"], "categoria": f["categoria"], "n_waveforms": f["n_wf"],
+                "mb": round(f["bytes"] / MB, 1), "incompleto": bool(f["incompleto"]),
+                "incluible": motivo is None, "motivo": motivo}
+
+    def catalogo(self, busqueda: str = "", archivo_id: int | None = None, limite: int = 500) -> dict:
+        total, filas = self._filas_catalogo(busqueda, archivo_id, limite)
+        return {"total": total, "sonidos": [self._fila_catalogo(f) for f in filas]}
+
+    @staticmethod
+    def _libreria_de(f) -> str:
+        """A qué librería pertenece un sonido. En un respaldo (.X7A/.X7B), los de User van primero: el
+        grupo más bajo del archivo, ids por debajo de 0x800; lo demás son copias de librerías cargadas."""
+        if f["extension"] in (".X7A", ".X7B"):
+            if f["grupo"] == f["grupo_min"] and (f["perf_id"] & 0xFFF) < 0x800:
+                return SIN_LIBRERIA
+            return f"Librerías en {f['archivo']}"
+        return f["archivo"][:-4] if f["extension"] == ".X7L" else f["archivo"]
+
+    def catalogo_por_libreria(self, busqueda: str = "") -> dict:
+        total, filas = self._filas_catalogo(busqueda, None, None)
+        grupos: dict[str, list[dict]] = {}
         for f in filas:
-            motivo = self._motivo(f["id"], bool(f["incompleto"]))
-            sonidos.append({"id": f["id"], "nombre": f["propio"] or f["nombre"],
-                            "original": f["nombre"] if f["propio"] else None,
-                            "archivo": f["archivo"], "categoria": f["categoria"],
-                            "n_waveforms": f["n_wf"], "mb": round(f["bytes"] / MB, 1),
-                            "incompleto": bool(f["incompleto"]), "incluible": motivo is None, "motivo": motivo})
-        return {"total": total, "sonidos": sonidos}
+            grupos.setdefault(self._libreria_de(f), []).append(self._fila_catalogo(f))
+        orden = sorted(grupos, key=lambda n: (n == SIN_LIBRERIA, n.lower()))
+        return {"total": total, "librerias": [{"nombre": n, "sonidos": grupos[n]} for n in orden]}
 
     def detalle(self, performance_id: int) -> dict:
         p = self.con.execute(

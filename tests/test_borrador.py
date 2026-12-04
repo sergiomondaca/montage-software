@@ -195,3 +195,30 @@ def test_mis_sonidos_muestra_repetidos_del_mismo_archivo(tmp_path):
     c.indexar()
     sirius = next(t for t in c.mis_sonidos()["temas"] if t["tema"] == "Sirius")
     assert len(sirius["sonidos"]) == 2 and {x["archivo"] for x in sirius["sonidos"]} == {"resp.X7A"}
+
+
+# --- Catálogo agrupado por librería ---
+
+def test_catalogo_por_libreria(tmp_path):
+    col = tmp_path / "col"
+    col.mkdir()
+    lib = libreria_real([("Piano", [(1, 1)]), ("Pad", [])], [(0x10001, "a", MB)])
+    (col / "Mi Pack.X7L").write_bytes(lib)
+    (col / "Mi Pack.X7U").write_bytes(lib)
+    (col / "resp.X7A").write_bytes(libreria_real(
+        [("SX Uno", []), ("Bajo de User", []), ("Copia de librería", [], {"id": 0x3F2800})],
+        [], grupo=0x3F2, version="4.0.5"))
+    c = Catalogo(Config(carpetas=[str(col)], ruta_indice=str(tmp_path / "i.sqlite")))
+    c.indexar()
+    r = c.catalogo_por_libreria()
+    assert [g["nombre"] for g in r["librerias"]] == ["Librerías en resp.X7A", "Mi Pack", "Mi Pack.X7U", "Sin librería"]
+    grupos = {g["nombre"]: [x["nombre"] for x in g["sonidos"]] for g in r["librerias"]}
+    assert grupos["Mi Pack"] == ["Pad", "Piano"]
+    assert grupos["Sin librería"] == ["Bajo de User", "SX Uno"]
+    assert grupos["Librerías en resp.X7A"] == ["Copia de librería"]
+    assert r["total"] == 7
+    s = next(x for x in r["librerias"][1]["sonidos"] if x["nombre"] == "Piano")
+    assert s["n_waveforms"] == 1 and s["mb"] == 1.0 and s["incluible"] is True
+    b = c.catalogo_por_libreria("bajo")
+    assert [g["nombre"] for g in b["librerias"]] == ["Sin librería"] and b["total"] == 1
+    json.dumps(r)

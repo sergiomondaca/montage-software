@@ -192,13 +192,34 @@ async function verMis() {
   estado(`${n} sonidos propios en ${r.temas.length} temas`);
 }
 
+let librerias = [];
+
+function filasDeLibreria(g) {
+  return g.sonidos.map((s) => filaSonido(s,
+    s.n_waveforms ? `${s.n_waveforms} wf · ${mb(s.mb)}` : "fábrica")).join("");
+}
+
 async function verCatalogo() {
-  const r = await llamar("catalogo", $("#busqueda").value, null, 500);
-  const filas = r.sonidos.map((s) => filaSonido(s,
-    `${esc(s.archivo)} · ${s.n_waveforms ? `${s.n_waveforms} wf · ${mb(s.mb)}` : "fábrica"}`)).join("");
-  const mas = r.total > r.sonidos.length ? `<p class="nota">… y ${r.total - r.sonidos.length} más. Escribe en Buscar para acotar.</p>` : "";
-  $("#lista").innerHTML = `<div class="lista-plana">${filas || '<p class="nota">Sin resultados.</p>'}</div>${mas}`;
-  estado(`${r.total.toLocaleString("es-CL")} sonidos`);
+  const busq = $("#busqueda").value;
+  const r = await llamar("catalogo_por_libreria", busq);
+  librerias = r.librerias;
+  const abiertos = busq.trim() !== "";
+  // las filas de un grupo se arman al abrirlo: así la lista completa (miles de sonidos) no se pone lenta
+  const html = librerias.map((g, i) => {
+    const incompletos = g.sonidos.some((s) => s.incompleto) ? ' <span class="aviso">⚠</span>' : "";
+    return `<details class="grupo" data-libreria="${i}"${abiertos ? " open" : ""}><summary>${esc(g.nombre)}${incompletos}
+      <span class="cuenta">${g.sonidos.length}</span></summary>${abiertos ? filasDeLibreria(g) : ""}</details>`;
+  }).join("");
+  $("#lista").innerHTML = html || '<p class="nota">Sin resultados.</p>';
+  estado(`${r.total.toLocaleString("es-CL")} sonidos en ${librerias.length} grupos`);
+}
+
+function abrirLibreria(det) {
+  if (!det.open || det.dataset.cargado) return;
+  const g = librerias[Number(det.dataset.libreria)];
+  if (!g || det.querySelector(".fila")) return;
+  det.insertAdjacentHTML("beforeend", filasDeLibreria(g));
+  det.dataset.cargado = "1";
 }
 
 async function verArchivos() {
@@ -295,6 +316,9 @@ function iniciar() {
     const f = ev.target.closest(".fila");
     if (f) verDetalle(Number(f.dataset.id)).catch(() => {});
   });
+  $("#lista").addEventListener("toggle", (ev) => {
+    if (ev.target.matches("details[data-libreria]")) abrirLibreria(ev.target);
+  }, true);                          // toggle no burbujea: se escucha en captura
   $("#lista").addEventListener("dblclick", (ev) => {
     const n = ev.target.closest(".fila .nombre");
     if (n && !n.querySelector("input")) editarEnLista(n.closest(".fila"));

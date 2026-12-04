@@ -29,6 +29,9 @@ class Api:
     def catalogo(self, busqueda="", archivo_id=None, limite=500):
         return self._seguro(self._c.catalogo, busqueda or "", archivo_id, int(limite))
 
+    def catalogo_por_libreria(self, busqueda=""):
+        return self._seguro(lambda: self._c.catalogo_por_libreria(busqueda or ""))
+
     def detalle(self, performance_id):
         return self._seguro(self._c.detalle, int(performance_id))
 

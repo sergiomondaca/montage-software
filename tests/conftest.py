@@ -129,8 +129,10 @@ def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=(), etiqueta=
 
     filas = []
     for i, (n, r, *op) in enumerate(perfs):
-        filas.append(((grupo << 12) + i, f"1:{n}", n, _cola(*[x for x in r if x[0]]),
-                      carga_perf(r, version, **(op[0] if op else {}))))
+        opciones = dict(op[0]) if op else {}
+        id_perf = opciones.pop("id", (grupo << 12) + i)          # {"id": 0x3F2800} fija el id de la Performance
+        filas.append((id_perf, f"1:{n}", n, _cola(*[x for x in r if x[0]]),
+                      carga_perf(r, version, **opciones)))
     par("PFM", filas)
     if wfs:
         par("WFM", [(i, f"256:{n}", "", b"", n.encode()[:4].ljust(4, b"_")) for i, n, _ in wfs])

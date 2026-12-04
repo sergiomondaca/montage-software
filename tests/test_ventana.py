@@ -56,7 +56,7 @@ def test_api_borrador_nunca_lanza():
     api = Api(_CatalogoQueSiempreFalla())
     for llamada in (lambda: api.borrador(), lambda: api.agregar_al_borrador(3), lambda: api.quitar_del_borrador(0),
                     lambda: api.renombrar_borrador("x"), lambda: api.generar_borrador(),
-                    lambda: api.renombrar_sonido(0, "x"), lambda: api.renombrar(1, "x"),
+                    lambda: api.renombrar_sonido(0, "x"), lambda: api.renombrar(1, "x"), lambda: api.catalogo_por_libreria("x"),
                     lambda: api.generar_borrador(True)):
         r = llamada()
         assert set(r) == {"error"} and r["error"].startswith("falló ")
