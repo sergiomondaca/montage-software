@@ -10,7 +10,7 @@ from montage_sonidos.referencias import referencias_waveform
 from montage_sonidos.waveforms import waveforms
 from montage_sonidos.ysfc import abrir_indices, leer_ysfc
 
-from conftest import archivo_real, libreria_real
+from conftest import archivo_real, libreria_real, respaldo_real
 
 
 def escribir(tmp_path, nombre, datos):
@@ -247,8 +247,8 @@ def test_cli_mezclar(tmp_path, dos_libs, capsys):
 def test_sonidos_reales_del_respaldo_conservan_sus_arpegios(tmp_path):
     """Con el respaldo real: cada arpegio de usuario o de ranura que usa un sonido llega a la librería
     con su contenido original, y la referencia apunta a él."""
-    respaldo = Path(__file__).parents[1] / "salida" / "MontageBackup.X7A"
-    if not respaldo.exists():
+    respaldo = respaldo_real()
+    if respaldo is None:
         pytest.skip("no está el respaldo")
     a = leer_ysfc(respaldo.read_bytes())
     perfs = entradas(next(b for b in a.bloques if b.id == "EPFM"), a.version)

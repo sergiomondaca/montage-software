@@ -11,7 +11,7 @@ from montage_sonidos.inventario import buscar, solo_en_nube
 from montage_sonidos.referencias import referencias_waveform
 from montage_sonidos.ysfc import abrir_ysfc
 
-from conftest import COLECCION, carga_perf
+from conftest import COLECCION, carga_perf, respaldo_real
 
 
 def carga_una_parte(tam, base, paso, refs):
@@ -85,8 +85,8 @@ def _performances_locales():
     if not COLECCION.exists():
         pytest.skip("no está la colección")
     rutas = [p for p in buscar(COLECCION) if not solo_en_nube(p)]
-    respaldo = Path(__file__).parents[1] / "salida" / "MontageBackup.X7A"
-    if respaldo.exists():
+    respaldo = respaldo_real()
+    if respaldo is not None and respaldo not in rutas:
         rutas.append(respaldo)
     for p in rutas:
         a = abrir_ysfc(p)

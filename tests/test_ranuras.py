@@ -3,12 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import COLECCION, libreria
+from conftest import COLECCION, libreria, respaldo_real
 from montage_sonidos.indice import abrir_indice, indexar
 from montage_sonidos.inventario import buscar
 from montage_sonidos.ranuras import candidatos, identificar_ranuras
 
-SALIDA = Path(__file__).resolve().parents[1] / "salida"
 
 
 def _id(con, nombre):
@@ -55,10 +54,11 @@ def test_candidatos_excluye_cargadas(tmp_path, con):
 
 @pytest.mark.real
 def test_ranuras_respaldo_real(tmp_path, con):
-    respaldo = SALIDA / "MontageBackup.X7A"
-    if not respaldo.exists() or not COLECCION.exists():
+    respaldo = respaldo_real()
+    if respaldo is None or not COLECCION.exists():
         pytest.skip("faltan archivos reales")
-    indexar(con, buscar(COLECCION) + [respaldo])
+    rutas = buscar(COLECCION)
+    indexar(con, rutas + ([respaldo] if respaldo not in rutas else []))
     rid = _id(con, "MontageBackup.X7A")
     por_banco = {r.banco: r for r in identificar_ranuras(con, rid)}
     assert por_banco[2].nombre_archivo.startswith("MONTAGE_Expanded")

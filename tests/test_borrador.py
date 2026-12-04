@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -21,7 +22,8 @@ def cat(tmp_path):
     (col / "lib1.X7U").write_bytes(lib)
     (col / "resp.X7A").write_bytes(libreria_real(
         [("SX Roto", [(9, 1)])], [(0x30001, "deRanura", 3 * MB)], grupo=0x3F2, version="4.0.5"))
-    c = Catalogo(Config(carpetas=[str(col), str(salida)], ruta_indice=str(tmp_path / "datos" / "i.sqlite")))
+    c = Catalogo(Config(carpetas=[str(col)], carpeta_salida=str(salida),
+                       ruta_indice=str(tmp_path / "datos" / "i.sqlite")))
     c.indexar()
     return c
 
@@ -222,3 +224,28 @@ def test_catalogo_por_libreria(tmp_path):
     b = c.catalogo_por_libreria("bajo")
     assert [g["nombre"] for g in b["librerias"]] == ["Sin librería"] and b["total"] == 1
     json.dumps(r)
+
+
+# --- Carpetas: solo la colección; las librerías generadas van a su propia carpeta ---
+
+def test_config_por_defecto_solo_lee_la_coleccion():
+    from montage_sonidos.config import COLECCION
+    c = Config()
+    assert c.carpetas == [COLECCION]
+    assert c.carpeta_salida == str(Path(COLECCION) / "Mis librerías")
+
+
+def test_config_vieja_sin_carpeta_de_salida(tmp_path):
+    from montage_sonidos.config import cargar_config
+    ruta = tmp_path / "config.json"
+    ruta.write_text(json.dumps({"carpetas": ["C:/col"], "prefijo_mis_sonidos": "SX",
+                                "ruta_indice": "C:/i.sqlite"}), encoding="utf-8")
+    c = cargar_config(ruta)
+    assert c.carpetas == ["C:/col"] and c.carpeta_salida == str(Path(Config().carpeta_salida))
+
+
+def test_generar_crea_la_carpeta_de_salida(cat, tmp_path):
+    cat.config.carpeta_salida = str(tmp_path / "nueva" / "Mis librerías")
+    cat.agregar_al_borrador(_id(cat, "Uno", "lib1.X7L"))
+    r = cat.generar_borrador()
+    assert r["ruta"] == str(tmp_path / "nueva" / "Mis librerías" / "Mi librería.X7L")

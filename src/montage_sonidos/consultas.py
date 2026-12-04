@@ -212,7 +212,7 @@ class Catalogo:
         return Path(self.config.ruta_indice).parent / "borrador.json"
 
     def _destino(self, nombre: str) -> Path:
-        return Path(self.config.carpetas[-1]) / f"{nombre_de_archivo(nombre)}.X7L"
+        return Path(self.config.carpeta_salida) / f"{nombre_de_archivo(nombre)}.X7L"
 
     def _en_indice(self, item: ItemBorrador):
         return self.con.execute(

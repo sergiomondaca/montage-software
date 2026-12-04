@@ -161,3 +161,14 @@ def libreria(perfs, wfs=((0x10001, "a.wav", 10),), grupo=0x3F1, version="4.0.2")
         ("DWFM", bloque_registros("DWFM", [registro_data(b"m") for _ in wfs])),
         ("DWIM", bloque_registros("DWIM", [registro_data(b"x" * t) for _, _, t in wfs])),
     ], version=version)
+
+
+def respaldo_real() -> Path | None:
+    """El respaldo real del teclado: en la colección de OneDrive o, si todavía no se movió, en salida/."""
+    from montage_sonidos.inventario import solo_en_nube
+    if COLECCION.exists():
+        for p in COLECCION.rglob("MontageBackup.X7A"):
+            if not solo_en_nube(p):
+                return p
+    viejo = Path(__file__).resolve().parents[1] / "salida" / "MontageBackup.X7A"
+    return viejo if viejo.exists() else None
