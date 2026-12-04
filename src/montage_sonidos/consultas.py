@@ -77,6 +77,9 @@ class Catalogo:
                                  "WHERE a.ruta=? AND p.indice=? AND p.nombre=?", (ruta, int(indice), nombre)).fetchone()
             if f is not None:
                 self.con.execute("INSERT OR REPLACE INTO alias VALUES (?, ?)", (f["id"], propio))
+        # Escribir en la tabla temporal abre una transacción que retiene la base: sin cerrarla, la
+        # ventana no podía reindexar ("database is locked") desde su otro hilo.
+        self.con.commit()
 
     def mis_sonidos(self, busqueda: str = "") -> dict:
         prefijo = self.config.prefijo_mis_sonidos

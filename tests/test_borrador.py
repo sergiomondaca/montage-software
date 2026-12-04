@@ -257,3 +257,17 @@ def test_generar_crea_la_carpeta_de_salida(cat, tmp_path):
     cat.agregar_al_borrador(_id(cat, "Uno", "lib1.X7L"))
     r = cat.generar_borrador()
     assert r["ruta"] == str(tmp_path / "nueva" / "Mis librerías" / "Mi librería.X7L")
+
+
+def test_consultar_no_bloquea_el_reindexado(cat, tmp_path):
+    """La ventana consulta en un hilo y reindexa en otro, cada uno con su conexión: las consultas no
+    pueden dejar una transacción abierta (pasó con la tabla temporal de nombres propios)."""
+    cat.renombrar(_id(cat, "Uno", "lib1.X7L"), "Piano Show")
+    cat.catalogo("")
+    cat.catalogo_por_libreria("")
+    cat.mis_sonidos("")
+    assert cat.con.in_transaction is False
+    (tmp_path / "col" / "lib1.X7U").unlink()
+    otro = Catalogo(cat.config)
+    otro.con.execute("PRAGMA busy_timeout = 200")
+    assert otro.indexar()["eliminados"] == 1
