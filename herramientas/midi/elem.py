@@ -1,7 +1,7 @@
 import pickle, pares, recorrer, aprender, collections
 import os
 v, ps = pares.cargar_todo(os.environ.get('VER'))
-params = pickle.load(open("datalist/params.pkl", "rb"))
+params = pickle.load(open("params.pkl", "rb"))
 L = 149 if os.environ.get('VER') == '4.0.5' else 146
 mu = []
 for n, nm, c, d in ps:

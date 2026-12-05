@@ -2,7 +2,7 @@ import pickle, sys, numpy as np, pares, estructura, aprender, alinear_np as A
 from collections import defaultdict
 import os
 v, ps = pares.cargar_todo(os.environ.get('VER'))
-params = pickle.load(open("datalist/params.pkl", "rb"))
+params = pickle.load(open("params.pkl", "rb"))
 BLOQUES = {"31 0p": lambda p: [(0x31, 0x00 | p)], "31 1p": lambda p: [(0x31, 0x10 | p)], "31 2p": lambda p: [(0x31, 0x20 | p)],
            "31 3p": lambda p: [(0x31, 0x30 | p)], "31 4p": lambda p: [(0x31, 0x40 | p)], "31 5p": lambda p: [(0x31, 0x50 | p)],
            "31 6p": lambda p: [(0x31, 0x60 | p)], "37 0p": lambda p: [(0x37, p)], "38 0p": lambda p: [(0x38, p)],
