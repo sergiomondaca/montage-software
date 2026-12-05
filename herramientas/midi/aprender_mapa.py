@@ -68,6 +68,8 @@ def _usa(regla) -> list[int]:
         return [regla[1]]
     if t == "tabla":
         return list(range(regla[1], regla[1] + regla[3]))
+    if t == "condicional":
+        return [regla[1], regla[2]]
     if t in ("bits", "bitstabla"):
         return [x[1] for x in regla[1] if x[1] is not None]
     return []
@@ -108,6 +110,11 @@ class Mapa:
                 vv = vvs[lo]
                 if lo in fijo:
                     regla = ("directo",) + fijo[lo]
+                elif cands[lo] and vv.min() != vv.max():
+                    sig = next((fijo[l][1] for l in los[i + 1:] if l in fijo), 10 ** 9)
+                    dentro = [c for c in cands[lo] if prev < c[1] < sig] or cands[lo]
+                    c = min(dentro, key=lambda c: (c[0] != "u8", abs(c[1] - (prev + 1))))
+                    regla = ("directo",) + c + (tuple(x for x in cands[lo] if x != c),)
                 elif cands[lo]:
                     sig = next((fijo[l][1] for l in los[i + 1:] if l in fijo), 10 ** 9)
                     dentro = [c for c in cands[lo] if prev < c[1] < sig] or cands[lo]
@@ -124,6 +131,8 @@ class Mapa:
                 if usados and regla[0] == "directo":
                     prev = usados[0]
         usados = {o for _, r in self.reglas.values() for o in _usa(r)}
+        fuentes = {o for _, r in self.reglas.values() if r[0] in ("bits", "bitstabla", "nibbles", "condicional") for o in _usa(r)}
+        self.vistos_fuente = {o: set(M[:, o].tolist()) for o in fuentes}
         self.vistos = {o: set(M[:, o].tolist()) for o in range(vistos_hasta or self.largo) if o not in usados}
 
     def _especial(self, M, L, vv, sz, nombre):
@@ -140,7 +149,10 @@ class Mapa:
                 return ("nibbles", c[0][1])
         b = E.bits_de_bits(L, vv, bits=7 * sz)
         if b:
-            return ("bits", b)
+            return ("bits", b, self._alternativas_bits(M, vv, b))
+        cond = self._condicional(M, vv)
+        if cond:
+            return ("condicional",) + cond
         bt = self._bits_tabla(M, vv, 7 * sz)
         if bt:
             return ("bitstabla", bt)
@@ -160,6 +172,42 @@ class Mapa:
                 if mejor is None or cubre > mejor[0] or (cubre == mejor[0] and len(tabla) < len(mejor[2])):
                     mejor = (cubre, o, tabla, ancho)
         return ("tabla", mejor[1], mejor[2], mejor[3])
+
+    @staticmethod
+    def _alternativas_bits(M, vv, b):
+        """Para cada bit variable, todos los planos (o, j, inv) que lo explican en los datos."""
+        u8 = M[:, :-1]
+        alts = {}
+        for bit, o, j in b:
+            if o is None:
+                continue
+            t = (vv >> bit) & 1
+            lst = []
+            for jj in range(8):
+                pl = (u8 >> jj) & 1
+                for inv in (0, 1):
+                    for oo in np.nonzero(np.all((pl ^ inv) == t[:, None], axis=0))[0]:
+                        lst.append((int(oo), jj, inv))
+            alts[bit] = lst
+        return alts
+
+    @staticmethod
+    def _condicional(M, vv):
+        """(o, c): valor = 0 si byte c == 0, si no byte o. None si no hay pareja que lo explique siempre."""
+        u8 = M[:, :-1]
+        nz = vv != 0
+        if not nz.any():
+            return None
+        cand_o = np.nonzero(np.all(u8[nz] == vv[nz, None], axis=0))[0]
+        for o in cand_o:
+            difiere = u8[:, o] != vv              # aquí el valor debe venir anulado por c == 0
+            ok = np.all(((u8 == 0) == difiere[:, None]) | ((u8 == 0) & (vv[:, None] == 0)), axis=0)
+            ok &= np.all((u8 != 0) | (vv[:, None] == 0), axis=0)
+            cs = np.nonzero(ok)[0]
+            cs = [c for c in cs if c != o]
+            if cs and difiere.any():
+                return int(o), int(min(cs, key=lambda c: abs(c - o)))
+        return None
 
     @staticmethod
     def _bits_tabla(M, vv, nbits):
@@ -197,7 +245,21 @@ class Mapa:
             v = r[o] if o < len(r) else 0
             if v not in vs:
                 return f"byte {o} con valor {v} nunca visto"
+        for o, vs in getattr(self, "vistos_fuente", {}).items():
+            v = r[o] if o < len(r) else 0
+            if v not in vs:
+                return f"fuente {o} con valor {v} nunca visto"
         for (clave, lo), (sz, regla) in self.reglas.items():
+            if regla[0] == "bits" and len(regla) > 2:
+                for bit, planos in regla[2].items():
+                    vals = {((r[o] >> j) & 1) ^ inv for o, j, inv in planos}
+                    if len(vals) > 1:
+                        return f"{clave}+{lo}: bit {bit} ambiguo"
+            if regla[0] == "directo" and len(regla) > 3:
+                v = _leer(regla[1], r, regla[2])
+                for lec, o in regla[3]:
+                    if _leer(lec, r, o) != v:
+                        return f"{clave}+{lo}: posición ambigua"
             if regla[0] == "tabla" and _clave(r, regla) not in regla[2]:
                 return f"{clave}+{lo}: valor sin tabla"
             if regla[0] == "bitstabla":
@@ -231,6 +293,8 @@ class Mapa:
                     else:
                         bit = 1 - ((r[o] >> (-j - 1)) & 1)
                     v |= bit << b
+            elif t == "condicional":
+                v = 0 if r[regla[2]] == 0 else r[regla[1]]
             elif t == "bitstabla":
                 v = 0
                 for b, o, j, inv, malos in regla[1]:

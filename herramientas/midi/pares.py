@@ -29,7 +29,7 @@ def cargar_todo(version=None):
     if version and v != version:
         out = []
     elif version == "4.0.5":
-        out += cargar_respaldo_libs()
+        return v, out + cargar_respaldo_nuevo()[1]
     libs = pickle.load(open(Path(__file__).with_name("libs_emparejadas.pkl"), "rb"))
     for slot, (ruta, pkls) in libs.items():
         a = abrir_indices(Path(ruta), extra=("DPFM",))
@@ -58,3 +58,34 @@ def cargar_respaldo_libs():
                     out.append((f"R{slot}-{i}", e.nombre.strip(), bytes(datos_de(a, "PFM", e)), d))
                 break
     return out
+
+
+RESPALDO_NUEVO = RESPALDO.with_name("MontageBackupno.X7A")
+
+
+def _nombre_dump(d):
+    return next(x[11:31].split(b"\0")[0].decode("ascii", "replace") for x in d if x[8:11] == bytes([0x30, 0x40, 0])).strip()
+
+
+def cargar_respaldo_nuevo():
+    """Pares 4.0.5 del respaldo del 2026-12-05: cada librería leída del teclado (por ranura) con su copia en el respaldo."""
+    a = abrir_indices(RESPALDO_NUEVO, extra=("DPFM",))
+    perfs = entradas(next(b for b in a.bloques if b.id == "EPFM"), a.version)
+    nombres = [e.nombre.strip() for e in perfs]
+    por_slot = {}
+    for f in sorted(PARES.glob("m*.pkl")):
+        b = int(f.stem[1:3], 16)
+        por_slot.setdefault((b - 0x28) // 5 + 1, []).append(f)
+    out, desde = [], 0
+    for slot, fs in sorted(por_slot.items()):
+        dumps = [pickle.load(open(f, "rb")) for f in fs]
+        noms = [_nombre_dump(d) for d in dumps]
+        ini = next((i for i in range(desde, len(nombres) - len(noms) + 1) if nombres[i:i + len(noms)] == noms), None)
+        print(f"ranura {slot}: {len(noms)} sonidos, en el respaldo desde {ini}")
+        if ini is None:
+            continue
+        desde = ini + len(noms)
+        for i, d in enumerate(dumps):
+            e = perfs[ini + i]
+            out.append((f"N{slot}-{i}", e.nombre.strip(), bytes(datos_de(a, "PFM", e)), d))
+    return a.version, out

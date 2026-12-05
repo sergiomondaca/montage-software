@@ -45,6 +45,15 @@ def main():
     hasta = (149 if v == '4.0.5' and os.environ.get('VER') != '4.0.2' else 146) if nivel == 'elemento' else None
     mapa.aprender([regs[i] for i in ent], [midis[i] for i in ent], cs, hasta)
     tipos = Counter(r[0] for _, r in mapa.reglas.values())
+    import alinear_np as A
+    L = A.lecturas(A.matriz([regs[i] for i in ent]))
+    amb = 0
+    for (k, lo), (sz, r) in mapa.reglas.items():
+        if r[0] == "directo":
+            vv = __import__("numpy").array([__import__("aprender_mapa").valor_midi(midis[i][k], lo, sz) for i in ent])
+            if len(A.buscar(L, vv)) > 1:
+                amb += 1
+    print(f"  directos ambiguos (elegidos por orden): {amb}")
     largos = {c[0]: len(midis[0][c[0]]) for c in cs}
     sop = exact = 0
     motivos, fallos, bytes_mal = Counter(), Counter(), Counter()
