@@ -130,6 +130,16 @@ footer { padding: 6px 16px; color: var(--suave); font-size: 12px; border-top: 1p
 
 #dialogo { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
 #dialogo.oculto { display: none; }
-#dialogo .caja { background: var(--panel); padding: 20px 24px; border-radius: 10px; max-width: 420px; }
+#dialogo .caja { background: var(--panel); padding: 20px 24px; border-radius: 10px; max-width: 480px; }
+#dialogo-texto { white-space: pre-line; }
 #dialogo .botones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 button:disabled { opacity: .5; cursor: progress; }
+
+button.teclado { display: inline-flex; align-items: center; gap: 6px; color: var(--suave); border-color: var(--borde); }
+button.teclado .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--suave); }
+button.teclado[data-estado="conectado"] { color: var(--texto); }
+button.teclado[data-estado="conectado"] .punto { background: var(--ok); }
+button.teclado[data-estado="ocupado"] { color: var(--aviso); }
+button.teclado[data-estado="ocupado"] .punto { background: var(--aviso); }
+.acciones { margin: 12px 0 4px; display: flex; align-items: center; gap: 10px; }
+.acciones .nota-chica { margin: 0; }

@@ -269,11 +269,24 @@ def mensaje(direccion: tuple[int, int, int], datos: bytes = b"", dispositivo: in
     return bytes([0xF0, 0x43, dispositivo & 0x0F, 0x7F, 0x1C, (n >> 7) & 0x7F, n & 0x7F]) + cuerpo + bytes([suma, 0xF7])
 
 
-def bloques_midi(carga: bytes, version: str, ranura_propia: int | None = None) -> dict[tuple[int, int, int], bytes]:
+def cambiar_bancos(bloques: dict[tuple[int, int, int], bytes],
+                   bancos: dict[int, int]) -> dict[tuple[int, int, int], bytes]:
+    """Cambia el banco de waveform (Wave Select: 0 Preset, 1 User, 2–9 ranuras de librería 1–8) de
+    cada elemento (41 ep) y tecla de batería (5p kk) según bancos {banco en el archivo: banco nuevo}."""
+    out = dict(bloques)
+    for d, datos in bloques.items():
+        if (d[0] == 0x41 or (d[0] >> 4) == 5) and datos[1] in bancos:
+            out[d] = datos[:1] + bytes([bancos[datos[1]]]) + datos[2:]
+    return out
+
+
+def bloques_midi(carga: bytes, version: str, ranura_propia: int | None = None,
+                 bancos: dict[int, int] | None = None) -> dict[tuple[int, int, int], bytes]:
     """Datos de cada bloque de parámetros de la Performance (sin cabecera ni pie).
 
     ranura_propia: si la carga viene de un .X7L, la ranura (1–8) donde esa librería está cargada en el
-    teclado; sus waveforms propias (banco 1 en el archivo) pasan a esa ranura."""
+    teclado; sus waveforms propias (banco 1 en el archivo) pasan a esa ranura.
+    bancos: cambios de banco de waveform en general (ver cambiar_bancos)."""
     mp = _mapas()[version_mapa(version)]
     s = dividir(carga)
     out: dict[tuple[int, int, int], bytes] = {(0x00, 0x7F, 0x00): BLOQUE_00_7F}
@@ -305,19 +318,17 @@ def bloques_midi(carga: bytes, version: str, ranura_propia: int | None = None) -
             agregar("fmcomun", _region("fmcomun", s, p), p, donde=f"parte {p + 1} (FM)")
             for o in range(8):
                 agregar("operador", _region("operador", s, p, o), p, o, donde=f"parte {p + 1}, operador {o + 1}")
+    cambios = dict(bancos or {})
     if ranura_propia is not None:
-        for d, datos in list(out.items()):
-            if d[0] == 0x41 or (d[0] >> 4) == 5:      # elemento / tecla: byte 1 = banco de waveform
-                if datos[1] == 1:
-                    out[d] = datos[:1] + bytes([ranura_propia + 1]) + datos[2:]
-    return out
+        cambios[1] = ranura_propia + 1
+    return cambiar_bancos(out, cambios) if cambios else out
 
 
 def dpfm_a_midi(carga: bytes, version: str, dispositivo: int = 0,
                 cabecera: tuple[int, int, int] = CABECERA_EDIT, pie: tuple[int, int, int] = PIE_EDIT,
-                ranura_propia: int | None = None) -> list[bytes]:
+                ranura_propia: int | None = None, bancos: dict[int, int] | None = None) -> list[bytes]:
     """Mensajes SysEx completos (cabecera, bloques en orden de dirección, pie) para el edit buffer."""
-    bl = bloques_midi(carga, version, ranura_propia)
+    bl = bloques_midi(carga, version, ranura_propia, bancos)
     return ([mensaje(cabecera, b"", dispositivo)]
             + [mensaje(d, bl[d], dispositivo) for d in sorted(bl)]
             + [mensaje(pie, b"", dispositivo)])

@@ -71,3 +71,13 @@ def test_lectura_menos_uno_para_profundidad_del_lfo():
     assert mt._leer("u8-1", bytes([0]), 0) == 0
     assert mt._leer("u8-1", bytes([1]), 0) == 0
     assert mt._leer("u8-1", bytes([128]), 0) == 127
+
+
+def test_cambiar_bancos_solo_toca_el_banco_de_waveform_de_elementos_y_teclas():
+    bl = {(0x41, 0x00, 0): bytes([1, 2, 5, 9]), (0x41, 0x10, 0): bytes([1, 1, 5, 9]),
+          (0x52, 40, 0): bytes([1, 2, 7]), (0x42, 0x00, 0): bytes([0, 2, 2]), (0x31, 0x00, 0): bytes([2, 2])}
+    r = mt.cambiar_bancos(bl, {2: 4})
+    assert r[(0x41, 0x00, 0)] == bytes([1, 4, 5, 9])
+    assert r[(0x41, 0x10, 0)] == bytes([1, 1, 5, 9])
+    assert r[(0x52, 40, 0)] == bytes([1, 4, 7])
+    assert r[(0x42, 0x00, 0)] == bytes([0, 2, 2]) and r[(0x31, 0x00, 0)] == bytes([2, 2])

@@ -149,8 +149,10 @@ def libreria_real(perfs, wfs, grupo=0x3F1, version="4.0.3", extras=(), etiqueta=
 
 
 def libreria(perfs, wfs=((0x10001, "a.wav", 10),), grupo=0x3F1, version="4.0.2"):
-    """perfs: lista de (nombre, [(banco, nº)…]); wfs: (id, nombre, tamaño de muestras)."""
-    ep = [registro_entr(3, 0x0c, (grupo << 12) + i, f"1:{n}", n, cola=_cola(*r)) for i, (n, r) in enumerate(perfs)]
+    """perfs: lista de (nombre, [(banco, nº)…]) o (nombre, refs, id de Performance);
+    wfs: (id, nombre, tamaño de muestras)."""
+    ep = [registro_entr(3, 0x0c, p[2] if len(p) > 2 else (grupo << 12) + i, f"1:{p[0]}", p[0], cola=_cola(*p[1]))
+          for i, p in enumerate(perfs)]
     ew = [registro_entr(1, 0x0c, i, f"256:{n}", "") for i, n, _ in wfs]
     ei = [registro_entr(t, 0x0c, i, f"256:{n}", "") for i, n, t in wfs]
     return armar_ysfc([

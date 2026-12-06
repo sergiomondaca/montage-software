@@ -8,6 +8,7 @@ let api = null;
 let vista = "mis";
 let seleccion = null;
 let espera = null;
+let teclado = {estado: "sin_teclado", texto: ""};
 
 function estado(texto) { $("#estado").textContent = texto; }
 
@@ -263,8 +264,58 @@ async function verDetalle(id) {
   $("#detalle").innerHTML = `
     <h2>${esc(d.nombre)}${d.incompleto ? '<span class="etiqueta-aviso">⚠ incompleto</span>' : ""}</h2>
     <div class="origen">${esc(d.archivo)} · ${esc(d.origen)}</div>
+    <div class="acciones"><button id="escuchar" data-id="${d.id}">Escuchar en el teclado</button>
+      <span id="escuchar-nota" class="nota-chica"></span></div>
     ${d.solo_fabrica ? '<p>Solo usa waveforms de fábrica: no ocupa espacio de librería.</p>' : `<h3 style="margin-left:0">Waveforms</h3>${wfs}`}
     <p class="vacio">Las waveforms de fábrica no se listan.</p>`;
+  pintarBotonEscuchar();
+}
+
+// --- teclado -------------------------------------------------------------------------------
+function pintarTeclado(e) {
+  teclado = e;
+  const b = $("#teclado");
+  b.dataset.estado = e.estado;
+  $("#teclado-texto").textContent =
+    e.estado === "conectado" ? "MONTAGE conectado" : e.estado === "ocupado" ? "MONTAGE ocupado" : "Sin teclado";
+  b.title = `${e.texto}\nClic para volver a revisar la conexión y las librerías cargadas.`;
+  pintarBotonEscuchar();
+}
+
+function pintarBotonEscuchar() {
+  const boton = $("#escuchar");
+  if (!boton || boton.dataset.enviando) return;
+  boton.disabled = teclado.estado !== "conectado";
+  $("#escuchar-nota").textContent = teclado.estado === "conectado"
+    ? "Lo carga en el edit buffer: no cambia nada guardado." : teclado.texto;
+}
+
+async function revisarTeclado(probar = false) {
+  try { pintarTeclado(await llamar("teclado_estado", probar)); } catch (e) { /* ya se mostró */ }
+}
+
+async function escuchar(boton) {
+  const id = Number(boton.dataset.id);
+  boton.disabled = true;
+  boton.dataset.enviando = "1";
+  try {
+    estado("Preparando el sonido… (la primera vez lee qué librerías tiene cargadas el teclado)");
+    let r = await llamar("escuchar", id, false);
+    if (r.avisos) {
+      const ok = await preguntar(`«${r.nombre}»:\n\n${r.avisos.join("\n")}\n\n¿Enviarlo igual?`);
+      if (!ok) { estado("No se envió."); return; }
+      estado("Enviando…");
+      r = await llamar("escuchar", id, true);
+    }
+    estado(r.diferencias
+      ? `«${r.nombre}» está en el edit buffer, pero el teclado guardó ${r.diferencias} bloque(s) distinto(s) de lo enviado.`
+      : `«${r.nombre}» está en el edit buffer: ya puedes tocarlo. No se guardó nada en el teclado.`);
+  } catch (e) {
+    revisarTeclado(true);
+  } finally {
+    delete boton.dataset.enviando;
+    pintarBotonEscuchar();
+  }
 }
 
 async function refrescar() {
@@ -334,8 +385,20 @@ function iniciar() {
   });
   $("#generar").addEventListener("click", () => generar().catch(() => {}));
   $("#reindexar").addEventListener("click", () => reindexar().catch(() => {}));
+  $("#detalle").addEventListener("click", (ev) => {
+    const b = ev.target.closest("#escuchar");
+    if (b && !b.disabled) escuchar(b);
+  });
+  $("#teclado").addEventListener("click", async () => {
+    await llamar("releer_ranuras").catch(() => {});
+    await revisarTeclado(true);
+    estado(teclado.estado === "conectado"
+      ? "MONTAGE conectado. Las librerías cargadas se vuelven a leer en el próximo envío." : teclado.texto);
+  });
   refrescar();
   refrescarMia();
+  revisarTeclado(false);
+  setInterval(() => revisarTeclado(false), 5000);   // solo mira los puertos: no los abre
 }
 
 window.addEventListener("pywebviewready", iniciar);

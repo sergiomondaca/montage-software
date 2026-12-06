@@ -13,8 +13,14 @@ class Api:
     Nunca lanza: si algo falla devuelve {"error": "<mensaje>"} para que la página lo muestre.
     """
 
-    def __init__(self, catalogo):
+    def __init__(self, catalogo, teclado=None):
+        import threading
+
+        from .teclado import Teclado
         self._c = catalogo
+        self._t = teclado if teclado is not None else Teclado()
+        self._ranuras = None            # nombres del primer sonido de cada ranura, leídos del teclado
+        self._candado = threading.Lock()
 
     def _seguro(self, f, *args):
         try:
@@ -65,6 +71,35 @@ class Api:
 
     def generar_borrador(self, sobrescribir=False):
         return self._seguro(lambda: self._c.generar_borrador(bool(sobrescribir)))
+
+    # --- escuchar en el teclado -------------------------------------------------------------
+    def teclado_estado(self, probar=False):
+        return self._seguro(lambda: self._t.estado(bool(probar)))
+
+    def releer_ranuras(self):
+        """Olvida qué librerías tiene cargadas el teclado: se vuelven a leer en el próximo envío."""
+        with self._candado:
+            self._ranuras = None
+        return {"ok": True}
+
+    def _nombres_ranuras(self):
+        with self._candado:
+            if self._ranuras is None:
+                self._ranuras = self._t.nombres_ranuras()
+            return dict(self._ranuras)
+
+    def escuchar(self, performance_id, aceptar_avisos=False):
+        """Envía el sonido al edit buffer. Si hay avisos y no se aceptaron, los devuelve sin enviar."""
+        def hacer():
+            plan, msgs = self._c.preparar_escucha(int(performance_id), self._nombres_ranuras())
+            if plan.avisos and not aceptar_avisos:
+                return {"avisos": plan.avisos, "nombre": plan.nombre}
+            eco = self._t.enviar_edit(msgs)
+            enviados = {bytes(m[8:11]): m for m in msgs}
+            vuelta = {bytes(m[8:11]): m for m in eco}
+            distintos = sum(1 for k in set(enviados) | set(vuelta) if enviados.get(k) != vuelta.get(k))
+            return {"enviado": True, "nombre": plan.nombre, "diferencias": distintos, "avisos": plan.avisos}
+        return self._seguro(hacer)
 
 
 def abrir_ventana(config: Config) -> None:

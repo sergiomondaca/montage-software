@@ -8,6 +8,7 @@ from .borrador import (CAPACIDAD, ItemBorrador, cargar_borrador, cargar_nombres,
                        guardar_nombres, nombre_de_archivo)
 from .config import Config
 from .dpfm import validar_nombre
+from .escucha import Plan, identificar_cargadas, mensajes, planificar
 from .indice import abrir_indice, indexar, mb_a_descargar
 from .inventario import buscar
 from .mezcla import ErrorMezcla, Seleccion, construir_mezcla, revisar
@@ -216,6 +217,16 @@ class Catalogo:
             })
         return {"id": p["id"], "nombre": p["nombre"], "archivo": p["archivo"], "ruta": p["ruta"],
                 "origen": origen, "incompleto": bool(p["incompleto"]), "waveforms": wfs, "solo_fabrica": not wfs}
+
+    # --- escuchar en el teclado -----------------------------------------------------------
+    def plan_escucha(self, performance_id: int, nombres_ranuras: dict[int, list[str]]) -> Plan:
+        """nombres_ranuras: ranura del teclado → nombres de sus primeros sonidos (Teclado.nombres_ranuras)."""
+        return planificar(self.con, performance_id, identificar_cargadas(self.con, nombres_ranuras), nombres_ranuras)
+
+    def preparar_escucha(self, performance_id: int,
+                         nombres_ranuras: dict[int, list[str]]) -> tuple[Plan, list[bytes]]:
+        plan = self.plan_escucha(performance_id, nombres_ranuras)
+        return plan, mensajes(plan)
 
     def archivos(self) -> dict:
         filas = self.con.execute(
