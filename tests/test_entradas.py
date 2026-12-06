@@ -61,7 +61,7 @@ def test_datos_de_sintetico():
 
 @pytest.mark.real
 def test_t9t9_tiene_15_performances():
-    a = abrir_ysfc(archivo_real("Sounds/Toto/T9T9_montage/T9T9.X7L"))
+    a = abrir_ysfc(archivo_real("Sounds/Toto/T9T9_montage/Toto.X7L"))
     es = entradas(next(b for b in a.bloques if b.id == "EPFM"))
     assert len(es) == 15
     assert es[0].nombre == "99 SYNTH BRASS SOLO"
@@ -69,7 +69,7 @@ def test_t9t9_tiene_15_performances():
 
 @pytest.mark.real
 def test_datos_de_coinciden_con_tam():
-    a = abrir_ysfc(archivo_real("Sounds/Toto/T9T9_montage/T9T9.X7L"))
+    a = abrir_ysfc(archivo_real("Sounds/Toto/T9T9_montage/Toto.X7L"))
     for e in entradas(next(b for b in a.bloques if b.id == "EPFM")):
         assert len(datos_de(a, "PFM", e)) == e.tam_datos
 

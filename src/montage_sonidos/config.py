@@ -7,7 +7,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 COLECCION = r"C:\Users\sergi\OneDrive\Keyboard & Racks\Montage 7"
-SALIDA = str(Path(__file__).resolve().parents[2] / "salida")
+# Las librerías generadas quedan dentro de la colección (así aparecen también en el Catálogo).
+SALIDA = str(Path(COLECCION) / "Mis librerías")
 
 
 def carpeta_datos() -> Path:
@@ -16,9 +17,10 @@ def carpeta_datos() -> Path:
 
 @dataclass
 class Config:
-    carpetas: list[str] = field(default_factory=lambda: [COLECCION, SALIDA])
+    carpetas: list[str] = field(default_factory=lambda: [COLECCION])
     prefijo_mis_sonidos: str = "SX"
     ruta_indice: str = field(default_factory=lambda: str(carpeta_datos() / "catalogo.sqlite"))
+    carpeta_salida: str = SALIDA
 
 
 def _ruta_por_defecto() -> Path:
@@ -36,7 +38,8 @@ def cargar_config(ruta: Path | None = None) -> Config:
     base = Config()
     return Config(carpetas=datos.get("carpetas", base.carpetas),
                   prefijo_mis_sonidos=datos.get("prefijo_mis_sonidos", base.prefijo_mis_sonidos),
-                  ruta_indice=datos.get("ruta_indice", base.ruta_indice))
+                  ruta_indice=datos.get("ruta_indice", base.ruta_indice),
+                  carpeta_salida=datos.get("carpeta_salida", base.carpeta_salida))
 
 
 def guardar_config(c: Config, ruta: Path | None = None) -> None:

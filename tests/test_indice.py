@@ -3,11 +3,11 @@ import os
 
 import pytest
 
-from conftest import libreria
+from conftest import libreria, respaldo_real
 from montage_sonidos.config import cargar_config
 from montage_sonidos.indice import ResumenIndexacion, abrir_indice, indexar
 
-RESPALDO_REAL = os.path.join(os.path.dirname(__file__), "..", "salida", "MontageBackup.X7A")
+RESPALDO_REAL = respaldo_real()
 
 
 def _escribir(ruta, datos, mtime=None):
@@ -80,7 +80,8 @@ def test_config_por_defecto(tmp_path):
     ruta = tmp_path / "c.json"
     c = cargar_config(ruta)
     assert ruta.exists() and c.prefijo_mis_sonidos == "SX"
-    assert any("Montage 7" in x for x in c.carpetas) and any(x.endswith("salida") for x in c.carpetas)
+    assert len(c.carpetas) == 1 and "Montage 7" in c.carpetas[0]          # solo la colección en OneDrive
+    assert c.carpeta_salida.endswith("Mis librerías")
     assert json.loads(ruta.read_text(encoding="utf-8"))["prefijo_mis_sonidos"] == "SX"
 
 
@@ -93,9 +94,8 @@ def test_config_por_variable_de_entorno(tmp_path, monkeypatch):
 
 @pytest.mark.real
 def test_indexa_respaldo_real(con):
-    from pathlib import Path
-    ruta = Path(RESPALDO_REAL)
-    if not ruta.exists():
+    ruta = RESPALDO_REAL
+    if ruta is None:
         pytest.skip("no está el respaldo")
     indexar(con, [ruta])
     assert _filas(con, "performances") == 2445 and _filas(con, "waveforms") == 250
@@ -107,7 +107,7 @@ def test_archivo_con_error_se_reintenta(tmp_path, con, monkeypatch):
     lib = _escribir(tmp_path / "lib.X7L", libreria([("A", [])]))
     real = indice.abrir_indices
 
-    def bloqueado(ruta):
+    def bloqueado(ruta, **kwargs):
         raise OSError("archivo bloqueado por la sincronización")
     monkeypatch.setattr(indice, "abrir_indices", bloqueado)
     assert indexar(con, [lib]).con_error == 1

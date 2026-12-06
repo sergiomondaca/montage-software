@@ -105,6 +105,29 @@ def _construir(args) -> int:
     return 0
 
 
+def _mezclar(args) -> int:
+    from .mezcla import Seleccion, construir_mezcla
+    selecciones = []
+    for texto in args.origenes:
+        ruta, _, lista = texto.rpartition(":")
+        try:
+            indices = [int(x) for x in lista.split(",") if x.strip()]
+        except ValueError:
+            indices = []
+        if not ruta or not indices:
+            raise ErrorFormato(f"cada origen va como RUTA:i,j (índices desde 0), no {texto!r}")
+        selecciones += [Seleccion(Path(ruta), i) for i in indices]
+    inf = construir_mezcla(selecciones, Path(args.destino), args.sobrescribir)
+    print(f"Librería creada: {args.destino}")
+    print(f"Sonidos ({len(inf.performances)}):")
+    for n in inf.performances:
+        print(f"  - {n}")
+    print(f"Waveforms ({len(inf.waveforms)}), {inf.tam_bytes / 2**20:,.1f} MB de muestras.")
+    for a in inf.avisos:
+        print(f"Aviso: {a}")
+    return 0
+
+
 def _indexar(args) -> int:
     from .config import cargar_config
     from .consultas import Catalogo
@@ -144,14 +167,22 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--perf", required=True, help="índices de Performances separados por comas, p. ej. 0,3,7")
     c.add_argument("--salida", required=True)
     c.add_argument("--sobrescribir", action="store_true")
+    m = sub.add_parser("mezclar", help="crea una librería con sonidos de uno o varios archivos")
+    m.add_argument("destino")
+    m.add_argument("origenes", nargs="+", metavar="RUTA:i,j", help="archivo y números de sonido (desde 0)")
+    m.add_argument("--sobrescribir", action="store_true")
     x = sub.add_parser("indexar", help="actualiza el índice del catálogo con las carpetas de la configuración")
     x.add_argument("--si", action="store_true", help="no pedir confirmación")
     sub.add_parser("ventana", help="abre la ventana del catálogo")
     args = p.parse_args(argv)
     ordenes = {"inspeccionar": _inspeccionar, "inventario": _inventario, "construir": _construir,
-               "indexar": _indexar, "ventana": _ventana}
+               "indexar": _indexar, "ventana": _ventana, "mezclar": _mezclar}
+    from .mezcla import ErrorMezcla
     try:
         return ordenes[args.orden](args)
+    except ErrorMezcla as e:
+        print(f"No se puede generar la librería:\n{e}", file=sys.stderr)
+        return 2
     except FileExistsError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 2

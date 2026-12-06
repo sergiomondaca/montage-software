@@ -15,6 +15,9 @@
       <button class="pestana" data-vista="archivos">Archivos</button>
     </nav>
     <input id="busqueda" type="search" placeholder="Buscar sonido…" autocomplete="off">
+    <button id="teclado" class="secundario teclado" data-estado="sin_teclado"
+      title="Clic para volver a revisar la conexión y las librerías cargadas">
+      <span class="punto" aria-hidden="true"></span><span id="teclado-texto">Buscando el MONTAGE…</span></button>
     <button id="reindexar" class="secundario">Reindexar</button>
   </header>
 
@@ -23,6 +26,15 @@
     <section id="detalle" aria-label="Detalle">
       <p class="vacio">Elige un sonido para ver sus waveforms.</p>
     </section>
+    <aside id="mia" aria-label="Mi librería">
+      <input id="mia-nombre" type="text" maxlength="60" aria-label="Nombre de la librería" autocomplete="off">
+      <div id="mia-resumen" class="resumen"></div>
+      <div class="barra" aria-hidden="true"><div id="mia-barra"></div></div>
+      <div id="mia-libre" class="nota-chica"></div>
+      <ol id="mia-sonidos"></ol>
+      <div id="mia-motivos"></div>
+      <button id="generar" disabled>Generar librería</button>
+    </aside>
   </main>
 
   <footer id="estado"></footer>

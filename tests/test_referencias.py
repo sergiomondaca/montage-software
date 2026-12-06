@@ -48,7 +48,7 @@ def test_chick_primera_perf_usa_5_waveforms():
 
 @pytest.mark.real
 def test_t9t9_solo_usa_waveforms_de_fabrica():
-    a = abrir_ysfc(archivo_real("Sounds/Toto/T9T9_montage/T9T9.X7L"))
+    a = abrir_ysfc(archivo_real("Sounds/Toto/T9T9_montage/Toto.X7L"))
     for e in entradas(next(b for b in a.bloques if b.id == "EPFM"), a.version):
         assert referencias_waveform(e) == []
 
@@ -60,7 +60,7 @@ def test_t9t9_solo_usa_waveforms_de_fabrica():
     "Sounds/Olszak Pack.X7L",
     "Sounds/Oriental Inst&Perc.X7L",
     "Sounds/CF CP1 Montage.X7L",
-    "Sounds/Montage Xpanded/MONTAGE_Expanded.X7L",
+    "Sounds/Montage Xpanded/Montage Expanded.X7L",
     "Sounds/Yamaha Montage Pink Floyd 2018/FILES/Montage Pink Floyd Pack.X7A",
     "Sounds/Toto/ROCK SYNTH PACK.X7A",
 ])

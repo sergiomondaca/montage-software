@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .entradas import entradas
+from .entradas import datos_de, entradas
 from .inventario import solo_en_nube, tipo_real
 from .referencias import referencias_waveform
 from .waveforms import waveforms
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS archivos(
     creado REAL, version TEXT, tipo TEXT, huella TEXT, error TEXT);
 CREATE TABLE IF NOT EXISTS performances(
     id INTEGER PRIMARY KEY, archivo_id INT, indice INT, perf_id INT, grupo INT, nombre TEXT,
-    categoria INT, incompleto INT);
+    categoria INT, incompleto INT, huella_carga TEXT);
 CREATE TABLE IF NOT EXISTS waveforms(
     id INTEGER PRIMARY KEY, archivo_id INT, wid INT, banco INT, numero INT, nombre TEXT, tam INT);
 CREATE TABLE IF NOT EXISTS usos(performance_id INT, banco INT, numero INT, resuelta INT);
@@ -44,7 +44,7 @@ class ResumenIndexacion:
     con_error: int = 0
 
 
-VERSION_ESQUEMA = 2
+VERSION_ESQUEMA = 3   # 3: huella del contenido de cada Performance
 
 
 def abrir_indice(ruta: Path) -> sqlite3.Connection:
@@ -73,8 +73,18 @@ def mb_a_descargar(rutas: list[Path]) -> float:
 def _huella(a: ArchivoYSFC, tamano: int) -> str:
     h = hashlib.sha256(str(tamano).encode())
     for b in a.bloques:
-        h.update(b.datos)
+        if b.id.startswith("E"):          # la huella del archivo no depende de los bloques extra
+            h.update(b.datos)
     return h.hexdigest()
+
+
+def _huella_carga(a: ArchivoYSFC, e) -> str | None:
+    """Resumen del contenido de una Performance: dos copias idénticas (p. ej. la misma librería
+    guardada dos veces en un respaldo) tienen la misma."""
+    try:
+        return hashlib.sha1(bytes(datos_de(a, "PFM", e))).hexdigest()
+    except ErrorFormato:
+        return None
 
 
 def _borrar(con: sqlite3.Connection, archivo_id: int) -> None:
@@ -89,7 +99,7 @@ def _insertar(con: sqlite3.Connection, ruta: Path, tamano: int, mtime: float, cr
     """Inserta un archivo y su contenido. Devuelve False si no se pudo leer."""
     fila = (str(ruta), ruta.name, ruta.suffix.upper(), tamano, mtime, creado)
     try:
-        a = abrir_indices(ruta)
+        a = abrir_indices(ruta, extra=("DPFM",))
         perfs_bloque = next((b for b in a.bloques if b.id == "EPFM"), None)
         perfs = entradas(perfs_bloque, a.version) if perfs_bloque else []
         ws = waveforms(a)
@@ -108,10 +118,10 @@ def _insertar(con: sqlite3.Connection, ruta: Path, tamano: int, mtime: float, cr
     for e, refs in usos:
         cat = e.nombre_largo.split(":", 1)[0]
         incompleto = any(r.waveform_id not in presentes for r in refs)
-        cur = con.execute("INSERT INTO performances(archivo_id, indice, perf_id, grupo, nombre, categoria, incompleto) "
-                          "VALUES (?,?,?,?,?,?,?)",
+        cur = con.execute("INSERT INTO performances(archivo_id, indice, perf_id, grupo, nombre, categoria, incompleto, "
+                          "huella_carga) VALUES (?,?,?,?,?,?,?,?)",
                           (archivo_id, e.indice, e.id, e.id >> 12, e.nombre.rstrip(),
-                           int(cat) if cat.isdigit() else None, int(incompleto)))
+                           int(cat) if cat.isdigit() else None, int(incompleto), _huella_carga(a, e)))
         con.executemany("INSERT INTO usos(performance_id, banco, numero, resuelta) VALUES (?,?,?,?)",
                         [(cur.lastrowid, r.banco, r.numero, int(r.waveform_id in presentes)) for r in refs])
     return True

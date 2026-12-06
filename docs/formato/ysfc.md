@@ -39,3 +39,20 @@ Ids vistos: EPFM/DPFM, EWFM/DWFM, EWIM/DWIM, ELST/DLST, ESYS/DSYS, EMSQ/DMSQ, EC
 - `KApro CS80.X7L` y `.X7U` son casi iguales pero no idénticos (por investigar qué cambia).
 - Los archivos MOTIF* no tienen Performances: solo Live Sets que apuntan a sonidos de fábrica.
 - Versión 4.0.4: las entradas `Entr` llevan 4 bytes extra tras las banderas (parte fija de 22 bytes).
+
+## Conversión 4.0.4 → 4.0.5 de Performances (2026-11-29) — parcial, no implementada
+Comparando las 164 Performances de `KApro CS80.X7L` (4.0.4) con su copia en un respaldo hecho con
+fw 3.51 (4.0.5), en sonidos de 1 parte la carga crece 112 bytes, todos en cero:
+- `u32` inicial (largo de la sección común) 0x1B0 → 0x200; sus 8 registros de 11 bytes desde 0x44
+  pasan a 21 bytes (10 ceros al final de cada uno).
+- Largo de la sección de parte en 0x298: +8; un byte cero antes de cada uno de 8 registros en
+  993, 1012, 1035, 1054, 1077, 1096, 1119, 1138.
+- Cada elemento: largo 0x92 → 0x95 (byte en número − 0x91) y 3 ceros justo antes del número.
+- Con esa receta, 154 de 164 salen idénticas a las del teclado. Las otras 10 tienen en 898–899 un
+  par (categoría, tipo de efecto) con tipo 0x52/0x53 que pasa a 0x55/0x56: el firmware nuevo
+  insertó 3 tipos de efecto. Falta conocer todos los campos de tipo de efecto y la tabla completa;
+  sin eso un sonido podría quedar con otro efecto. Además, en 1 sonido hay una referencia con banco
+  fuera de los elementos (byte 1332).
+- **Decisión fase 2:** no se convierte; una librería solo junta sonidos de archivos con la misma
+  versión. 4.0.2 vs 4.0.3 (mismo tamaño de carga y de `Entr`) podrían ser compatibles: probar en el
+  teclado antes de permitirlo.

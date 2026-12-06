@@ -41,11 +41,52 @@ button.pestana.activa { color: var(--texto); background: var(--seleccion); }
   border: 1px solid var(--borde); border-radius: 6px; background: var(--fondo); color: var(--texto);
 }
 
-main { flex: 1; display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; min-height: 0; }
+main { flex: 1; display: grid; grid-template-columns: minmax(300px, 2fr) minmax(280px, 3fr) minmax(260px, 1.4fr); min-height: 0; }
 #lista { overflow: auto; border-right: 1px solid var(--borde); background: var(--panel); }
 #detalle { overflow: auto; padding: 20px 24px; }
 main.ancha { grid-template-columns: 1fr; }
-main.ancha #detalle { display: none; }
+main.ancha #detalle, main.ancha #mia { display: none; }
+
+#mia {
+  overflow: auto; padding: 14px 16px; border-left: 1px solid var(--borde); background: var(--panel);
+  display: flex; flex-direction: column; gap: 8px;
+}
+#mia-nombre {
+  font: inherit; font-size: 16px; font-weight: 600; padding: 4px 6px; border: 1px solid transparent;
+  border-radius: 6px; background: transparent; color: var(--texto);
+}
+#mia-nombre:hover, #mia-nombre:focus { border-color: var(--borde); background: var(--fondo); outline: none; }
+.resumen { font-variant-numeric: tabular-nums; }
+.barra { height: 6px; background: var(--fondo); border: 1px solid var(--borde); border-radius: 4px; overflow: hidden; }
+#mia-barra { height: 100%; width: 0; background: var(--acento); }
+#mia-barra.excede { background: var(--aviso); }
+.nota-chica { color: var(--suave); font-size: 12px; margin: 0; }
+#mia-sonidos { list-style: decimal; margin: 4px 0; padding-left: 22px; flex: 1; }
+#mia-sonidos li { padding: 3px 0; border-bottom: 1px solid var(--borde); }
+#mia-sonidos li > * { vertical-align: middle; }
+#mia-sonidos .nombre { display: inline-flex; flex-direction: column; width: calc(100% - 30px); }
+#mia-sonidos .meta { color: var(--suave); font-size: 11px; }
+#mia-sonidos li.perdido .nombre { color: var(--aviso); text-decoration: line-through; }
+.fila .nombre input.nombre-sonido {
+  font: inherit; width: 100%; padding: 1px 4px; border: 1px solid var(--acento); border-radius: 4px;
+  background: var(--fondo); color: var(--texto);
+}
+.renombrado { color: var(--acento); font-size: 12px; margin-left: 4px; }
+#mia-sonidos .editable { cursor: text; border-radius: 4px; padding: 0 2px; margin: 0 -2px; }
+#mia-sonidos .editable:hover { background: var(--fondo); outline: 1px dashed var(--borde); }
+#mia-sonidos input.nombre-sonido {
+  font: inherit; width: 100%; padding: 1px 4px; border: 1px solid var(--acento); border-radius: 4px;
+  background: var(--fondo); color: var(--texto);
+}
+#mia-sonidos .vacio-mia { list-style: none; margin-left: -22px; color: var(--suave); border: 0; }
+.aviso-mia { color: var(--aviso); background: var(--aviso-fondo); padding: 6px 8px; border-radius: 6px; margin: 0; font-size: 12px; }
+#generar:disabled { cursor: not-allowed; }
+button.quitar, button.mas {
+  padding: 0 7px; line-height: 20px; border-radius: 5px; background: transparent; color: var(--acento);
+}
+button.quitar { border-color: transparent; color: var(--suave); }
+button.quitar:hover { color: var(--aviso); }
+button.mas:disabled { color: var(--suave); border-color: var(--borde); opacity: .6; cursor: not-allowed; }
 
 .grupo > summary {
   cursor: pointer; padding: 8px 14px; font-weight: 600; list-style: none;
@@ -62,7 +103,7 @@ main.ancha #detalle { display: none; }
 .fila.sel { background: var(--seleccion); }
 .fila .nombre { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fila .meta { color: var(--suave); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lista-plana .fila { padding-left: 14px; }
+.lista-plana .fila, .suelto .fila { padding-left: 14px; }
 .aviso { color: var(--aviso); margin-left: 6px; }
 .nota { padding: 10px 14px; color: var(--suave); }
 
@@ -89,6 +130,16 @@ footer { padding: 6px 16px; color: var(--suave); font-size: 12px; border-top: 1p
 
 #dialogo { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
 #dialogo.oculto { display: none; }
-#dialogo .caja { background: var(--panel); padding: 20px 24px; border-radius: 10px; max-width: 420px; }
+#dialogo .caja { background: var(--panel); padding: 20px 24px; border-radius: 10px; max-width: 480px; }
+#dialogo-texto { white-space: pre-line; }
 #dialogo .botones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 button:disabled { opacity: .5; cursor: progress; }
+
+button.teclado { display: inline-flex; align-items: center; gap: 6px; color: var(--suave); border-color: var(--borde); }
+button.teclado .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--suave); }
+button.teclado[data-estado="conectado"] { color: var(--texto); }
+button.teclado[data-estado="conectado"] .punto { background: var(--ok); }
+button.teclado[data-estado="ocupado"] { color: var(--aviso); }
+button.teclado[data-estado="ocupado"] .punto { background: var(--aviso); }
+.acciones { margin: 12px 0 4px; display: flex; align-items: center; gap: 10px; }
+.acciones .nota-chica { margin: 0; }
