@@ -17,9 +17,10 @@ def normalizar(nivel, regs, midis, ids):
     """Quita lo que depende del estado del teclado y no del archivo."""
     keep = []
     for i, (r, m, sid) in enumerate(zip(regs, midis, ids)):
-        if nivel == "elemento":
+        if nivel in ("elemento", "tecla"):
             m = dict(m)
-            a = bytearray(m["41 ep"])
+            clave = "41 ep" if nivel == "elemento" else "5p kk"
+            a = bytearray(m[clave])
             banco_archivo = r[1]
             if str(sid).startswith("L"):
                 slot = int(sid[1:].split("-")[0])
@@ -27,7 +28,7 @@ def normalizar(nivel, regs, midis, ids):
                     a[1] = 1                      # "esta librería" en el archivo = su ranura en el teclado
             elif banco_archivo >= 2:
                 continue                          # User con waveform de librería no cargada: el teclado apaga el elemento
-            m["41 ep"] = bytes(a)
+            m[clave] = bytes(a)
         keep.append((r, m, sid))
     return [k[0] for k in keep], [k[1] for k in keep], [k[2] for k in keep]
 
@@ -42,7 +43,8 @@ def main():
     ent = [i for i, s in enumerate(ids) if todo or not prueba(s)]
     tst = [i for i, s in enumerate(ids) if todo or prueba(s)]
     mapa = Mapa()
-    hasta = (149 if v == '4.0.5' and os.environ.get('VER') != '4.0.2' else 146) if nivel == 'elemento' else None
+    reg = 149 if os.environ.get('VER') != '4.0.2' else 146
+    hasta = {'elemento': reg, 'tecla': reg, 'operador': 51, 'fmcomun': 70, 'elemento_vacio': 0}.get(nivel)
     mapa.aprender([regs[i] for i in ent], [midis[i] for i in ent], cs, hasta)
     tipos = Counter(r[0] for _, r in mapa.reglas.values())
     import alinear_np as A

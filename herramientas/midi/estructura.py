@@ -16,15 +16,19 @@ def dividir(c):
         r, p = _rec(c, p); cabs.append(r)
     for _ in range(2):
         r, p = _rec(c, p); comun.append(r)
-    elems = []
+    elems, tipos, fmc = [], [], []
     for _ in range(n):
         tipo, cnt = struct.unpack_from(">II", c, p); p += 8
-        if (tipo, cnt) != (0, 8):
+        if (tipo, cnt) not in ((0, 8), (0, 4), (1, 73), (2, 8)):
             return None
         es = []
-        for _ in range(8):
+        for _ in range(cnt):
             r, p = _rec(c, p); es.append(r)
-        elems.append(es)
+        extra = None
+        if tipo == 2:
+            ultimo, p = _rec(c, p)         # FM: el 1.er registro es el común; los operadores 1–8 son los otros 8
+            extra, es = es[0], es[1:] + [ultimo]
+        elems.append(es); tipos.append(tipo); fmc.append(extra)
     for _ in range(2):
         r, p = _rec(c, p); comun.append(r)
     mseq = []
@@ -37,4 +41,4 @@ def dividir(c):
     if p != len(c):
         return None
     return {"comun": comun, "mseq_comun": mseq, "partes": [
-        {"cab": cabs[i], "elems": elems[i], "arp": arps[i]} for i in range(n)]}
+        {"cab": cabs[i], "elems": elems[i], "arp": arps[i], "tipo": tipos[i], "fm": fmc[i]} for i in range(n)]}

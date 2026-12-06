@@ -41,6 +41,8 @@ def _leer(lec: str, r: bytes, o: int) -> int | None:
         return (u - 256 if u >= 128 else u) + 64
     if lec == "u8+128":
         return (u + 128) & 0xFF
+    if lec == "u8-1":                     # 0 = apagado; si no, valor + 1 (p. ej. profundidad del LFO de parte)
+        return max(u - 1, 0)
     raise ValueError(lec)
 
 
@@ -70,7 +72,7 @@ def _usa(regla) -> list[int]:
         return list(range(regla[1], regla[1] + regla[3]))
     if t == "condicional":
         return [regla[1], regla[2]]
-    if t in ("bits", "bitstabla"):
+    if t in ("bits", "bitstabla", "nocero"):
         return [x[1] for x in regla[1] if x[1] is not None]
     return []
 
@@ -133,15 +135,20 @@ class Mapa:
         usados = {o for _, r in self.reglas.values() for o in _usa(r)}
         fuentes = {o for _, r in self.reglas.values() if r[0] in ("bits", "bitstabla", "nibbles", "condicional") for o in _usa(r)}
         self.vistos_fuente = {o: set(M[:, o].tolist()) for o in fuentes}
-        self.vistos = {o: set(M[:, o].tolist()) for o in range(vistos_hasta or self.largo) if o not in usados}
+        self.vistos = {o: set(M[:, o].tolist()) for o in range(self.largo if vistos_hasta is None else vistos_hasta) if o not in usados}
 
     def _especial(self, M, L, vv, sz, nombre):
+        if nombre.strip().startswith("reserved"):   # reservado: no cambia el sonido; se envía el valor habitual
+            return ("constante", int(np.bincount(vv).argmax()))
         if "Name" in nombre:
             ok = ((L["u8"] == vv[:, None]) | (vv[:, None] == 0)).all(axis=0)
             exact = (L["u8"] == vv[:, None]).sum(axis=0)
             o = int(np.argmax(np.where(ok, exact, -1)))
             if ok[o]:
                 return ("nombre", o)
+        menos1 = np.flatnonzero((np.maximum(M - 1, 0) == vv[:, None]).all(axis=0))
+        if len(menos1):
+            return ("directo", "u8-1", int(menos1[0]))
         if sz == 2:
             vn = (vv >> 7) * 16 + (vv & 0x7F)
             c = [x for x in A.buscar(L, vn) if x[0] == "u8"]
@@ -153,6 +160,9 @@ class Mapa:
         cond = self._condicional(M, vv)
         if cond:
             return ("condicional",) + cond
+        nc = self._no_cero(M, vv, 7 * sz)
+        if nc:
+            return ("nocero", nc)
         bt = self._bits_tabla(M, vv, 7 * sz)
         if bt:
             return ("bitstabla", bt)
@@ -161,13 +171,15 @@ class Mapa:
         for ancho in (1, 2):
             for o in range(M.shape[1] - ancho):
                 claves = M[:, o] if ancho == 1 else M[:, o] * 256 + M[:, o + 1]
-                tabla, malos = {}, set()
+                cuenta: dict = {}
                 for k, v in zip(claves.tolist(), vv.tolist()):
-                    if k in malos:
-                        continue
-                    if tabla.setdefault(k, v) != v:
-                        malos.add(k)
-                        del tabla[k]
+                    cuenta.setdefault(k, {}).setdefault(v, 0)
+                    cuenta[k][v] += 1
+                tabla = {}
+                for k, vs in cuenta.items():          # mayoría si lo contrario es ≤ 1 % de ese valor
+                    v, n = max(vs.items(), key=lambda t: t[1])
+                    if n >= 0.99 * sum(vs.values()):
+                        tabla[k] = v
                 cubre = sum(1 for k in claves.tolist() if k in tabla)
                 if mejor is None or cubre > mejor[0] or (cubre == mejor[0] and len(tabla) < len(mejor[2])):
                     mejor = (cubre, o, tabla, ancho)
@@ -190,6 +202,22 @@ class Mapa:
                         lst.append((int(oo), jj, inv))
             alts[bit] = lst
         return alts
+
+    @staticmethod
+    def _no_cero(M, vv, nbits):
+        """Cada bit vale 1 si un byte de origen es distinto de 0 (exacto en todas las muestras)."""
+        nz = M != 0
+        out = []
+        for b in range(nbits):
+            y = ((vv >> b) & 1).astype(bool)
+            if y.min() == y.max():
+                out.append((b, None, int(y[0])))
+                continue
+            o = np.flatnonzero((nz == y[:, None]).all(axis=0))
+            if not len(o):
+                return None
+            out.append((b, int(o[0]), 0))
+        return out if any(o is not None for _, o, _ in out) else None
 
     @staticmethod
     def _condicional(M, vv):
@@ -295,6 +323,10 @@ class Mapa:
                     v |= bit << b
             elif t == "condicional":
                 v = 0 if r[regla[2]] == 0 else r[regla[1]]
+            elif t == "nocero":
+                v = 0
+                for b, o, c in regla[1]:
+                    v |= (c if o is None else int((r[o] if o < len(r) else 0) != 0)) << b
             elif t == "bitstabla":
                 v = 0
                 for b, o, j, inv, malos in regla[1]:
@@ -318,3 +350,28 @@ class Mapa:
                     if cero:
                         nom[j] = 0
         return {k: bytes(v) for k, v in out.items()}
+
+
+def _a_json(x):
+    if isinstance(x, (set, frozenset)):
+        return sorted(x)
+    if isinstance(x, tuple):
+        return [_a_json(v) for v in x]
+    if isinstance(x, list):
+        return [_a_json(v) for v in x]
+    if isinstance(x, dict):
+        return {str(k): _a_json(v) for k, v in x.items()}
+    if hasattr(x, "item"):
+        return x.item()
+    return x
+
+
+def exportar(mapa: "Mapa", largos: dict, vistos_hasta) -> dict:
+    """Mapa → dict JSON para el traductor de la aplicación."""
+    return {
+        "reglas": [[k, lo, sz, _a_json(r)] for (k, lo), (sz, r) in sorted(mapa.reglas.items())],
+        "vistos": {str(o): sorted(vs) for o, vs in mapa.vistos.items()},
+        "vistos_fuente": {str(o): sorted(vs) for o, vs in getattr(mapa, "vistos_fuente", {}).items()},
+        "nombres": mapa.nombres,
+        "largos": largos,
+    }

@@ -22,12 +22,16 @@ def _bloques_comun():
     out = {}
     for t in sorted({b for b, *_ in PARAMS if b.startswith("30 ")}):
         m = t.split()[1]
-        if m in ("lm", "6m"):
-            base = 0x00 if m == "lm" else 0x60
-            for i in range(16 if m == "lm" else 8):
-                out[f"{t}#{i}"] = (t, lambda p, a=base + i: (0x30, a, 0))
+        if m == "lm":                      # 4 pistas × 8 secuencias: 30 (l·16+m)
+            for i in range(32):
+                out[f"{t}#{i}"] = (t, lambda p, a=(i // 8) * 16 + i % 8: (0x30, a, 0))
+        elif m == "6m":
+            for i in range(8):
+                out[f"{t}#{i}"] = (t, lambda p, a=0x60 + i: (0x30, a, 0))
         else:
             out[t] = (t, lambda p, a=int(m, 16): (0x30, a, 0))
+    for a in (0x70, 0x71):                 # bloques que el Data List no lista (4 bytes)
+        out[f"30 {a:02X}"] = (f"30 {a:02X}", lambda p, a=a: (0x30, a, 0))
     return out
 
 
@@ -50,7 +54,13 @@ def _bloques_elemento():
             "42 ep": ("42 ep", lambda pe: (0x42, pe[1] * 16 + pe[0], 0))}
 
 
-BLOQUES = {"comun": _bloques_comun(), "parte": _bloques_parte(), "elemento": _bloques_elemento()}
+BLOQUES = {"comun": _bloques_comun(), "parte": _bloques_parte(), "elemento": _bloques_elemento(),
+           "elemento_vacio": _bloques_elemento(),
+           "tecla": {"5p kk": ("5p kk", lambda pe: (0x50 | pe[0], pe[1], 0))},
+           "operador": {"49 op": ("49 op", lambda pe: (0x49, pe[1] * 16 + pe[0], 0))},
+           "fmcomun": {"48 0p": ("48 0p", lambda pe: (0x48, pe[0], 0))}}
+
+TIPO = {"elemento": 0, "elemento_vacio": 0, "tecla": 1, "operador": 2, "fmcomun": 2}
 
 
 def region(nivel: str, s: dict, p: int = 0, e: int = 0) -> bytes:
@@ -61,7 +71,14 @@ def region(nivel: str, s: dict, p: int = 0, e: int = 0) -> bytes:
     if nivel == "parte":
         return parte["cab"] + parte["arp"] + ms[p] + ms[p + 1] + ms[0] + ms[-1]
     cab = parte["cab"]
-    return parte["elems"][e] + cab + bytes((x >> e) & 0xFF for x in cab)   # bit 0 de la copia = bit e del original
+    desplazada = bytes((x >> (e % 8)) & 0xFF for x in cab)     # bit 0 de la copia = bit e del original
+    if nivel == "elemento_vacio":
+        return cab + desplazada
+    if nivel == "fmcomun":
+        return parte["fm"] + cab
+    if nivel == "operador":
+        return parte["elems"][e] + parte["fm"] + cab + desplazada
+    return parte["elems"][e] + cab + desplazada
 
 
 def campos(nivel: str) -> list[tuple[str, int, int, str]]:
@@ -84,11 +101,21 @@ def construir(nivel: str, ps) -> tuple[list[bytes], list[dict], list[str]]:
         elif nivel == "parte":
             unidades = [(p, 0) for p in range(len(s["partes"]))]
         else:
-            unidades = [(p, e) for p in range(len(s["partes"])) for e in range(8)]
+            unidades = []
+            for p, parte in enumerate(s["partes"]):
+                if parte["tipo"] != TIPO[nivel]:
+                    continue
+                n = len(parte["elems"])
+                if nivel == "elemento_vacio":
+                    unidades += [(p, e) for e in range(n, 8)]
+                elif nivel == "fmcomun":
+                    unidades.append((p, 0))
+                else:
+                    unidades += [(p, e) for e in range(n)]
         for p, e in unidades:
             m = {}
             for clave, (tabla, dirf) in BLOQUES[nivel].items():
-                dir_ = dirf((p, e)) if nivel == "elemento" else dirf(p)
+                dir_ = dirf(p) if nivel in ("comun", "parte") else dirf((p, e))
                 if dir_ in b:
                     m[clave] = bytes(b[dir_])
             regs.append(region(nivel, s, p, e))
@@ -102,7 +129,7 @@ def campos_validos(nivel: str, midis: list[dict]) -> list[tuple]:
     cs = [c for c in campos(nivel) if all(c[0] in m and c[1] + c[2] <= len(m[c[0]]) for m in midis)]
     cs = [x for c in cs for x in ([c] if c[2] <= 2 else [(c[0], c[1] + j, 1, f"{c[3]} [byte {j}]") for j in range(c[2])])]
     # bytes que ninguna fila del PDF cubre: campos de 1 byte
-    claves = {c[0] for c in campos(nivel)}
+    claves = set(BLOQUES[nivel])
     for k in claves:
         if not all(k in m for m in midis):
             continue

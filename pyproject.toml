@@ -16,7 +16,7 @@ montage-sonidos = "montage_sonidos.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-montage_sonidos = ["ui/*"]
+montage_sonidos = ["ui/*", "datos/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
